@@ -1,0 +1,275 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// 1. Collection `cases/{caseId}`:
+//    - ownerId: string (required, immutable, size 1..128)
+//    - serialNumber: int (required, 1..1000000)
+//    - debtorName: string (required, size 1..160)
+//    - nationalId: string (required, size <= 32)
+//    - governorate: string (required, size <= 80)
+//    - eligibility: string (required, in ['', 'يستحق', 'لا يستحق'])
+//    - assignedToEmail: string (required, lowercase email or '', size <= 160)
+//    - assignedToName: string (required, size <= 120)
+//    - contactStatus: string (required, in ['جديدة', 'تم التواصل وجاري البحث', 'تم النزول الميداني', 'مكتملة للمراجعة', 'تعذر التواصل'])
+//    - contactedByName: string (required, size <= 120)
+//    - contactedAt: string (required, size <= 40)
+//    - contactNotes: string (required, size <= 500)
+//    - sheetRowValues: list of exactly 26 strings (each size <= 500)
+//    - debtorFormJson: string (required, size <= 30000)
+//    - householdFormJson: string (required, size <= 80000)
+//    - googleSheetSynced: bool (required)
+//    - googleSheetId: string (required, size <= 128)
+//    - googleSheetSyncedAt: string (required, size <= 40)
+//    - createdAt: string (required, immutable, size 1..40)
+//    - updatedAt: string (required, size 1..40)
+//
+// 2. Collection `researchers/{researcherId}`:
+//    - name: string (required, size 1..120)
+//    - email: string (required, valid email, size 3..160)
+//    - code: string (required, size <= 32)
+//    - active: bool (required)
+//    - createdAt: string (required, immutable, size 1..40)
+//    - updatedAt: string (required, size 1..40)
+//
+// 3. Collection `userSettings/{userId}` (ID: Firebase Auth UID):
+//    - ownerId: string (required, immutable, == userId, size 1..128)
+//    - spreadsheetId: string (required, size 1..128)
+//    - spreadsheetTitle: string (required, size 1..200)
+//    - sheetTabName: string (required, size 1..120)
+//    - updatedAt: string (required, size 1..40)
+//
+// Access Matrix:
+// - `cases/{caseId}`:
+//   - get, list: Manager (`isAdmin()`) OR owner (`ownerId == uid`) OR assigned researcher (`email_verified == true && assignedToEmail == token.email.lower()`)
+//   - create: Manager (any assignment) OR authenticated researcher (`ownerId == uid`, `googleSheetSynced == false`, `googleSheetId == ''`, `googleSheetSyncedAt == ''`, and `assignedToEmail` empty or own verified email)
+//   - update: Manager (any fields except immutable `ownerId`, `createdAt`) OR owner/assigned researcher (immutable `ownerId`, `createdAt`, `assignedToEmail`, `assignedToName`, `googleSheetId`, `googleSheetSyncedAt`, and `googleSheetSynced == false`)
+//   - delete: Manager (`isAdmin()`) only
+// - `researchers/{researcherId}`:
+//   - get, list, create, update, delete: Manager (`isAdmin()`) only
+// - `userSettings/{userId}`:
+//   - get, create, update, delete: owner (`isOwner(userId)`) only; list denied
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated()
+        && request.auth.token.email == 'midommb4@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isAssignedResearcher(data) {
+      return isAuthenticated()
+        && request.auth.token.email_verified == true
+        && data.assignedToEmail is string
+        && data.assignedToEmail.size() > 0
+        && data.assignedToEmail == request.auth.token.email.lower();
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() <= 160
+        && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$");
+    }
+
+    function isCell(v) {
+      return v is string && v.size() <= 500;
+    }
+
+    function isValidSheetRow(row) {
+      return row is list
+        && row.size() == 26
+        && isCell(row[0]) && isCell(row[1]) && isCell(row[2]) && isCell(row[3])
+        && isCell(row[4]) && isCell(row[5]) && isCell(row[6]) && isCell(row[7])
+        && isCell(row[8]) && isCell(row[9]) && isCell(row[10]) && isCell(row[11])
+        && isCell(row[12]) && isCell(row[13]) && isCell(row[14]) && isCell(row[15])
+        && isCell(row[16]) && isCell(row[17]) && isCell(row[18]) && isCell(row[19])
+        && isCell(row[20]) && isCell(row[21]) && isCell(row[22]) && isCell(row[23])
+        && isCell(row[24]) && isCell(row[25]);
+    }
+
+    function isValidCaseRecord(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'serialNumber',
+          'debtorName',
+          'nationalId',
+          'governorate',
+          'eligibility',
+          'assignedToEmail',
+          'assignedToName',
+          'contactStatus',
+          'contactedByName',
+          'contactedAt',
+          'contactNotes',
+          'sheetRowValues',
+          'debtorFormJson',
+          'householdFormJson',
+          'googleSheetSynced',
+          'googleSheetId',
+          'googleSheetSyncedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'serialNumber',
+          'debtorName',
+          'nationalId',
+          'governorate',
+          'eligibility',
+          'assignedToEmail',
+          'assignedToName',
+          'contactStatus',
+          'contactedByName',
+          'contactedAt',
+          'contactNotes',
+          'sheetRowValues',
+          'debtorFormJson',
+          'householdFormJson',
+          'googleSheetSynced',
+          'googleSheetId',
+          'googleSheetSyncedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.serialNumber is int && data.serialNumber >= 1 && data.serialNumber <= 1000000
+        && data.debtorName is string && data.debtorName.size() > 0 && data.debtorName.size() <= 160
+        && data.nationalId is string && data.nationalId.size() <= 32
+        && data.governorate is string && data.governorate.size() <= 80
+        && data.eligibility is string && data.eligibility in ['', 'يستحق', 'لا يستحق']
+        && data.assignedToEmail is string && data.assignedToEmail.size() <= 160
+        && (data.assignedToEmail == '' || isValidEmail(data.assignedToEmail))
+        && data.assignedToName is string && data.assignedToName.size() <= 120
+        && data.contactStatus is string
+        && data.contactStatus in [
+          'جديدة',
+          'تم التواصل وجاري البحث',
+          'تم النزول الميداني',
+          'مكتملة للمراجعة',
+          'تعذر التواصل'
+        ]
+        && data.contactedByName is string && data.contactedByName.size() <= 120
+        && data.contactedAt is string && data.contactedAt.size() <= 40
+        && data.contactNotes is string && data.contactNotes.size() <= 500
+        && isValidSheetRow(data.sheetRowValues)
+        && data.debtorFormJson is string && data.debtorFormJson.size() <= 30000
+        && data.householdFormJson is string && data.householdFormJson.size() <= 80000
+        && data.googleSheetSynced is bool
+        && data.googleSheetId is string && data.googleSheetId.size() <= 128
+        && data.googleSheetSyncedAt is string && data.googleSheetSyncedAt.size() <= 40
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 40;
+    }
+
+    function isValidResearcher(data) {
+      return data.keys().hasAll(['name', 'email', 'code', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'email', 'code', 'active', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 120
+        && isValidEmail(data.email)
+        && data.code is string && data.code.size() <= 32
+        && data.active is bool
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 40;
+    }
+
+    function isValidUserSheetSettings(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'spreadsheetId',
+          'spreadsheetTitle',
+          'sheetTabName',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'spreadsheetId',
+          'spreadsheetTitle',
+          'sheetTabName',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.spreadsheetId is string && data.spreadsheetId.size() > 0 && data.spreadsheetId.size() <= 128
+        && data.spreadsheetTitle is string && data.spreadsheetTitle.size() > 0 && data.spreadsheetTitle.size() <= 200
+        && data.sheetTabName is string && data.sheetTabName.size() > 0 && data.sheetTabName.size() <= 120
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 40;
+    }
+
+    match /cases/{caseId} {
+      allow get, list: if isAdmin()
+        || (isAuthenticated() && resource.data.ownerId == request.auth.uid)
+        || isAssignedResearcher(resource.data);
+
+      allow create: if isValidCaseRecord(request.resource.data)
+        && (
+          (isAdmin() && request.resource.data.ownerId == request.auth.uid)
+          || (
+            isAuthenticated()
+            && request.resource.data.ownerId == request.auth.uid
+            && request.resource.data.googleSheetSynced == false
+            && request.resource.data.googleSheetId == ''
+            && request.resource.data.googleSheetSyncedAt == ''
+            && (
+              request.resource.data.assignedToEmail == ''
+              || (
+                request.auth.token.email_verified == true
+                && request.resource.data.assignedToEmail == request.auth.token.email.lower()
+              )
+            )
+          )
+        );
+
+      allow update: if isValidCaseRecord(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        && (
+          isAdmin()
+          || (
+            (
+              (isAuthenticated() && resource.data.ownerId == request.auth.uid)
+              || isAssignedResearcher(resource.data)
+            )
+            && areImmutableFieldsUnchanged([
+              'assignedToEmail',
+              'assignedToName',
+              'googleSheetId',
+              'googleSheetSyncedAt'
+            ])
+            && request.resource.data.googleSheetSynced == false
+          )
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    match /researchers/{researcherId} {
+      allow get, list, delete: if isAdmin();
+      allow create: if isAdmin() && isValidResearcher(request.resource.data);
+      allow update: if isAdmin()
+        && isValidResearcher(request.resource.data)
+        && areImmutableFieldsUnchanged(['createdAt']);
+    }
+
+    match /userSettings/{userId} {
+      allow get, delete: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && request.resource.data.ownerId == userId
+        && isValidUserSheetSettings(request.resource.data);
+      allow update: if isOwner(userId)
+        && isValidUserSheetSettings(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId']);
+    }
+  }
+}

@@ -1,0 +1,97 @@
+{
+  "entities": {
+    "CaseRecord": {
+      "title": "CaseRecord",
+      "description": "Complete debtor social research case combining Debtor Form, Household Form (Sections 1-8), assignment, contact status, and the 26-column summary row.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "serialNumber": { "type": "integer" },
+        "debtorName": { "type": "string", "maxLength": 160 },
+        "nationalId": { "type": "string", "maxLength": 32 },
+        "governorate": { "type": "string", "maxLength": 80 },
+        "eligibility": { "type": "string", "maxLength": 20 },
+        "assignedToEmail": { "type": "string", "maxLength": 160 },
+        "assignedToName": { "type": "string", "maxLength": 120 },
+        "contactStatus": { "type": "string", "maxLength": 40 },
+        "contactedByName": { "type": "string", "maxLength": 120 },
+        "contactedAt": { "type": "string", "maxLength": 40 },
+        "contactNotes": { "type": "string", "maxLength": 500 },
+        "sheetRowValues": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 500 }
+        },
+        "debtorFormJson": { "type": "string", "maxLength": 30000 },
+        "householdFormJson": { "type": "string", "maxLength": 80000 },
+        "googleSheetSynced": { "type": "boolean" },
+        "googleSheetId": { "type": "string", "maxLength": 128 },
+        "googleSheetSyncedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": [
+        "ownerId",
+        "serialNumber",
+        "debtorName",
+        "nationalId",
+        "governorate",
+        "eligibility",
+        "assignedToEmail",
+        "assignedToName",
+        "contactStatus",
+        "contactedByName",
+        "contactedAt",
+        "contactNotes",
+        "sheetRowValues",
+        "debtorFormJson",
+        "householdFormJson",
+        "googleSheetSynced",
+        "googleSheetId",
+        "googleSheetSyncedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ResearcherProfile": {
+      "title": "ResearcherProfile",
+      "description": "Researcher account managed by the Manager for case distribution",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 160 },
+        "code": { "type": "string", "maxLength": 32 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["name", "email", "code", "active", "createdAt", "updatedAt"]
+    },
+    "UserSheetSettings": {
+      "title": "UserSheetSettings",
+      "description": "Manager online Google Sheet link configuration",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "spreadsheetId": { "type": "string", "maxLength": 128 },
+        "spreadsheetTitle": { "type": "string", "maxLength": 200 },
+        "sheetTabName": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["ownerId", "spreadsheetId", "spreadsheetTitle", "sheetTabName", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/cases/{caseId}": {
+      "schema": "CaseRecord",
+      "description": "Debtor and household cases scoped to Manager or assigned/owning researcher"
+    },
+    "/researchers/{researcherId}": {
+      "schema": "ResearcherProfile",
+      "description": "Manager-managed directory of field researchers"
+    },
+    "/userSettings/{userId}": {
+      "schema": "UserSheetSettings",
+      "description": "Manager online Google Sheet link settings"
+    }
+  }
+}

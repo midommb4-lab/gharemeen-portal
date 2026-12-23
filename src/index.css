@@ -1,0 +1,663 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    direction: rtl;
+    font-family: 'Cairo', 'Tajawal', Arial, sans-serif;
+  }
+}
+
+/* Official paper form aesthetic matching the original PDFs */
+.paper-sheet {
+  background: #ffffff;
+  border: 2px solid #0f172a;
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.08);
+}
+
+.paper-outer-frame {
+  border: 3px double #0f172a;
+  padding: 6px;
+  background: #ffffff;
+}
+
+.form-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.form-table th,
+.form-table td {
+  border: 1px solid #1e293b;
+  padding: 4px 6px;
+  vertical-align: middle;
+}
+
+.form-header-cell {
+  background-color: #e5e7eb;
+  font-weight: 700;
+  text-align: center;
+  color: #0f172a;
+}
+
+.form-label-cell {
+  background-color: #f8fafc;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.skip-badge {
+  background-color: #9ca3af;
+  color: #000000;
+  font-weight: 700;
+  padding: 2px 5px;
+  display: inline-block;
+  line-height: 1.35;
+  border-radius: 2px;
+  font-size: 11px;
+}
+
+.form-input-clean {
+  width: 100%;
+  background: transparent;
+  border: none;
+  outline: none;
+  font-family: inherit;
+  font-size: 13px;
+  color: #0f172a;
+  padding: 2px 4px;
+}
+
+.form-input-clean:focus {
+  background-color: #eff6ff;
+  border-radius: 2px;
+}
+
+.dotted-input {
+  border: none;
+  border-bottom: 1.5px dotted #1e293b;
+  background: transparent;
+  outline: none;
+  padding: 1px 4px;
+  font-size: 13px;
+  color: #0f172a;
+}
+
+.dotted-input:focus {
+  background-color: #eff6ff;
+  border-bottom-color: #2563eb;
+}
+
+.sheet-grid-table {
+  border-collapse: collapse;
+  width: max-content;
+  min-width: 100%;
+}
+
+.sheet-grid-table th,
+.sheet-grid-table td {
+  border: 1px solid #475569;
+  padding: 5px 8px;
+  font-size: 12px;
+  vertical-align: middle;
+}
+
+.sheet-grid-table thead th {
+  background-color: #dbeafe;
+  color: #0f172a;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.35;
+}
+
+/* Print text mirrors are hidden on screen */
+.print-auto-mirror {
+  display: none;
+}
+
+/* ==================== MEASUREMENT MODE (EXACT A4 WIDTH PRE-PRINT) ==================== */
+html.measuring-print .no-print,
+html.measuring-print .print-mirrored-source,
+html.measuring-print .print-hidden-section {
+  display: none !important;
+}
+
+html.measuring-print .print-auto-mirror {
+  display: block !important;
+  white-space: pre-wrap !important;
+  word-break: break-word !important;
+  overflow-wrap: anywhere !important;
+  color: #0f172a !important;
+}
+
+html.measuring-print .print-auto-dotted-mirror {
+  display: inline-block !important;
+  flex: 1 1 auto !important;
+  min-width: 24px !important;
+  border-bottom: 1px dotted #1e293b !important;
+  padding: 0 2px !important;
+}
+
+html.measuring-print .print-auto-textarea-mirror {
+  width: 100% !important;
+  min-height: 44px !important;
+  font-size: 9.5px !important;
+  line-height: 1.25 !important;
+}
+
+html.measuring-print .print-fit-page {
+  width: 200mm !important;
+  max-width: 200mm !important;
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+  padding: 0 !important;
+  border: none !important;
+}
+
+html.measuring-print .print-fit-content {
+  width: calc(100% / var(--print-scale, 1)) !important;
+  height: auto !important;
+  max-height: none !important;
+  box-sizing: border-box !important;
+}
+
+html.measuring-print .print-debtor-page .print-fit-content {
+  padding: 3mm !important;
+  border: 1.5px solid #0f172a !important;
+}
+
+html.measuring-print .print-debtor-page .form-table th,
+html.measuring-print .print-debtor-page .form-table td {
+  padding: 1.5px 4px !important;
+  font-size: 9.5px !important;
+  line-height: 1.25 !important;
+}
+
+html.measuring-print .print-debtor-page .form-header-cell {
+  padding: 2.5px 4px !important;
+  font-size: 11px !important;
+}
+
+html.measuring-print .print-debtor-page .debtor-check-btn {
+  height: 17px !important;
+  font-size: 11px !important;
+}
+
+html.measuring-print .print-debtor-page .debtor-housing-row {
+  height: 22px !important;
+}
+
+html.measuring-print .print-debtor-page .debtor-bottom-grid {
+  display: grid !important;
+  grid-template-columns: 1fr 1fr !important;
+}
+
+html.measuring-print .print-debtor-page .debtor-opinion-wrap {
+  padding: 4px 6px !important;
+}
+
+html.measuring-print .print-debtor-page .debtor-opinion-box {
+  min-height: 95px !important;
+  border-radius: 18px !important;
+  padding: 5px 8px !important;
+}
+
+html.measuring-print .print-debtor-page .debtor-elig-row,
+html.measuring-print .print-debtor-page .debtor-elig-btn {
+  height: 24px !important;
+  font-size: 10.5px !important;
+}
+
+html.measuring-print .print-hh-page .print-fit-content {
+  padding: 3px !important;
+  border: 3px double #0f172a !important;
+}
+
+html.measuring-print .print-hh-inner {
+  padding: 2.5mm 3mm !important;
+  gap: 4px !important;
+}
+
+html.measuring-print .print-hh-page .overflow-x-auto {
+  overflow: visible !important;
+}
+
+html.measuring-print .print-hh-page .form-table {
+  min-width: 0 !important;
+  width: 100% !important;
+  table-layout: fixed !important;
+}
+
+html.measuring-print .print-hh-page h2,
+html.measuring-print .print-hh-page h3 {
+  font-size: 12px !important;
+  margin: 0 !important;
+}
+
+html.measuring-print .print-hh-page .skip-badge {
+  font-size: 7.5px !important;
+  padding: 1px 3px !important;
+  line-height: 1.15 !important;
+}
+
+html.measuring-print .print-hh-page .print-cols-3 {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 4px !important;
+}
+
+html.measuring-print .print-hh-page .print-cols-2 {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 3px !important;
+}
+
+html.measuring-print .print-hh-id-lines {
+  font-size: 9px !important;
+  gap: 4px !important;
+}
+
+html.measuring-print .print-hh-page .digit-box-input {
+  width: 13px !important;
+  height: 16px !important;
+  font-size: 8.5px !important;
+}
+
+html.measuring-print .print-hh-page table .digit-box-input {
+  width: 11px !important;
+  height: 15px !important;
+  font-size: 8px !important;
+}
+
+html.measuring-print .print-hh-page .choice-12-wrap {
+  gap: 3px !important;
+}
+
+html.measuring-print .print-hh-page .choice-12-btn {
+  width: 14px !important;
+  height: 14px !important;
+  font-size: 8.5px !important;
+  line-height: 1 !important;
+}
+
+html.measuring-print #sec-id .form-table th,
+html.measuring-print #sec-id .form-table td {
+  padding: 1.5px 2px !important;
+  font-size: 8px !important;
+  line-height: 1.15 !important;
+}
+
+html.measuring-print #sec-2 .form-table th,
+html.measuring-print #sec-2 .form-table td {
+  padding: 2.5px 3px !important;
+  font-size: 8.5px !important;
+  line-height: 1.2 !important;
+}
+
+html.measuring-print #sec-3 .form-table th,
+html.measuring-print #sec-3 .form-table td {
+  padding: 1.5px 1.5px !important;
+  font-size: 7.2px !important;
+  line-height: 1.12 !important;
+}
+
+html.measuring-print #sec-3 table .digit-box-input {
+  width: 10px !important;
+  height: 13px !important;
+  font-size: 7.5px !important;
+}
+
+html.measuring-print #sec-4 .form-table th,
+html.measuring-print #sec-4 .form-table td {
+  padding: 1px 2px !important;
+  font-size: 7.4px !important;
+  line-height: 1.12 !important;
+}
+
+html.measuring-print #sec-5 .form-table th,
+html.measuring-print #sec-5 .form-table td {
+  padding: 1.5px 4px !important;
+  font-size: 8.5px !important;
+  line-height: 1.18 !important;
+}
+
+html.measuring-print #sec-7 .form-table th,
+html.measuring-print #sec-7 .form-table td {
+  padding: 1.5px 4px !important;
+  font-size: 8.3px !important;
+  line-height: 1.18 !important;
+}
+
+/* ==================== EXACT 1 PAGE = 1 A4 SHEET PRINT RULES ==================== */
+@page {
+  size: A4 portrait;
+  margin: 5mm;
+}
+
+@media print {
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+  }
+
+  .no-print,
+  .print-hidden-section,
+  .print-mirrored-source {
+    display: none !important;
+  }
+
+  .print-auto-mirror {
+    display: block !important;
+    white-space: pre-wrap !important;
+    word-break: break-word !important;
+    overflow-wrap: anywhere !important;
+    color: #0f172a !important;
+  }
+
+  .print-auto-dotted-mirror {
+    display: inline-block !important;
+    flex: 1 1 auto !important;
+    min-width: 24px !important;
+    border-bottom: 1px dotted #1e293b !important;
+    padding: 0 2px !important;
+  }
+
+  .print-auto-textarea-mirror {
+    width: 100% !important;
+    min-height: 44px !important;
+    font-size: 9.5px;
+    line-height: 1.25;
+  }
+
+  .print-root-shell {
+    min-height: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .print-main {
+    max-width: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .print-main > * {
+    margin-top: 0 !important;
+  }
+
+  .hh-pages-wrapper {
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .hh-pages-wrapper > section {
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+  }
+
+  /* Dynamic fit scaler inside every fixed 1-sheet A4 frame */
+  .print-fit-content {
+    width: calc(100% / var(--print-scale, 1)) !important;
+    transform: scale(var(--print-scale, 1)) !important;
+    transform-origin: top right !important;
+    box-sizing: border-box !important;
+  }
+
+  /* ---- Form 1: إستمارة الغارم (exact 1 A4 sheet) ---- */
+  .print-debtor-page {
+    width: 100% !important;
+    max-width: none !important;
+    height: 285mm !important;
+    max-height: 285mm !important;
+    overflow: hidden !important;
+    box-shadow: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    box-sizing: border-box !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    page-break-after: avoid !important;
+    break-after: avoid !important;
+  }
+
+  .print-debtor-page .print-fit-content {
+    background: #ffffff !important;
+    border: 1.5px solid #0f172a !important;
+    padding: 3mm !important;
+    min-height: calc(285mm / var(--print-scale, 1)) !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+
+  .print-debtor-page .form-table th,
+  .print-debtor-page .form-table td {
+    padding: 1.5px 4px !important;
+    font-size: 9.5px !important;
+    line-height: 1.25 !important;
+  }
+
+  .print-debtor-page .form-header-cell {
+    padding: 2.5px 4px !important;
+    font-size: 11px !important;
+  }
+
+  .print-debtor-page .debtor-check-btn {
+    height: 17px !important;
+    font-size: 11px !important;
+  }
+
+  .print-debtor-page .debtor-housing-row {
+    height: 22px !important;
+  }
+
+  .print-debtor-page .debtor-bottom-grid {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    flex: 1 1 auto !important;
+  }
+
+  .print-debtor-page .debtor-bottom-right {
+    border-bottom: 0 !important;
+    border-left: 1px solid #0f172a !important;
+  }
+
+  .print-debtor-page .debtor-opinion-wrap {
+    padding: 4px 6px !important;
+  }
+
+  .print-debtor-page .debtor-opinion-box {
+    min-height: 95px !important;
+    border-radius: 18px !important;
+    padding: 5px 8px !important;
+    height: auto !important;
+  }
+
+  .print-debtor-page .debtor-elig-row,
+  .print-debtor-page .debtor-elig-btn {
+    height: 24px !important;
+    font-size: 10.5px !important;
+  }
+
+  /* ---- Form 2: إستمارة الأسرة المعيشية (exact 1 A4 sheet per page) ---- */
+  .print-hh-page {
+    width: 100% !important;
+    max-width: none !important;
+    height: 285mm !important;
+    max-height: 285mm !important;
+    overflow: hidden !important;
+    box-shadow: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    box-sizing: border-box !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    page-break-after: always !important;
+    break-after: page !important;
+  }
+
+  .print-hh-page:last-of-type,
+  .print-single-mode .print-hh-page {
+    page-break-after: auto !important;
+    break-after: auto !important;
+  }
+
+  .print-hh-page .print-fit-content {
+    border: 3px double #0f172a !important;
+    padding: 3px !important;
+    background: #ffffff !important;
+    min-height: calc(285mm / var(--print-scale, 1)) !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+
+  .print-hh-inner {
+    flex: 1 1 auto !important;
+    box-sizing: border-box !important;
+    padding: 2.5mm 3mm !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: flex-start !important;
+    gap: 6px !important;
+  }
+
+  .print-hh-page .overflow-x-auto {
+    overflow: visible !important;
+  }
+
+  .print-hh-page .form-table {
+    min-width: 0 !important;
+    width: 100% !important;
+    table-layout: fixed !important;
+  }
+
+  .print-hh-page h2,
+  .print-hh-page h3 {
+    font-size: 12px !important;
+    margin: 0 !important;
+  }
+
+  .print-hh-page .skip-badge {
+    font-size: 7.5px !important;
+    padding: 1px 3px !important;
+    line-height: 1.15 !important;
+  }
+
+  .print-hh-page .print-cols-3 {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 4px !important;
+  }
+
+  .print-hh-page .print-cols-2 {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 3px !important;
+  }
+
+  .print-hh-id-lines {
+    font-size: 9px !important;
+    gap: 4px !important;
+  }
+
+  .print-hh-id-lines > div {
+    margin-top: 0 !important;
+  }
+
+  .print-hh-page .digit-box-input {
+    width: 13px !important;
+    height: 16px !important;
+    font-size: 8.5px !important;
+  }
+
+  .print-hh-page table .digit-box-input {
+    width: 11px !important;
+    height: 15px !important;
+    font-size: 8px !important;
+  }
+
+  .print-hh-page .choice-12-wrap {
+    gap: 3px !important;
+  }
+
+  .print-hh-page .choice-12-btn {
+    width: 14px !important;
+    height: 14px !important;
+    font-size: 8.5px !important;
+    line-height: 1 !important;
+  }
+
+  #sec-id .form-table th,
+  #sec-id .form-table td {
+    padding: 1.5px 2px !important;
+    font-size: 8px !important;
+    line-height: 1.15 !important;
+  }
+
+  #sec-2 .form-table th,
+  #sec-2 .form-table td {
+    padding: 2.5px 3px !important;
+    font-size: 8.5px !important;
+    line-height: 1.2 !important;
+  }
+
+  #sec-3 .form-table th,
+  #sec-3 .form-table td {
+    padding: 1.5px 1.5px !important;
+    font-size: 7.2px !important;
+    line-height: 1.12 !important;
+  }
+
+  #sec-3 table .digit-box-input {
+    width: 10px !important;
+    height: 13px !important;
+    font-size: 7.5px !important;
+  }
+
+  #sec-4 .form-table th,
+  #sec-4 .form-table td {
+    padding: 1px 2px !important;
+    font-size: 7.4px !important;
+    line-height: 1.12 !important;
+  }
+
+  #sec-5 .form-table th,
+  #sec-5 .form-table td {
+    padding: 1.5px 4px !important;
+    font-size: 8.5px !important;
+    line-height: 1.18 !important;
+  }
+
+  #sec-7 .form-table th,
+  #sec-7 .form-table td {
+    padding: 1.5px 4px !important;
+    font-size: 8.3px !important;
+    line-height: 1.18 !important;
+  }
+
+  #sec-7 input[type='checkbox'],
+  #sec-7 input[type='radio'],
+  #sec-5 input[type='radio'] {
+    width: 10px !important;
+    height: 10px !important;
+  }
+
+  .print-page-footer {
+    font-size: 9px !important;
+    margin-top: auto !important;
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "منظومة استمارات وتفريغ الغارمين",
+  "short_name": "استمارات الغارمين",
+  "description": "استمارة الغارم وإستمارة الأسرة المعيشية وشيت تفريغ الغارمين — تعمل أونلاين وأوفلاين",
+  "start_url": "/",
+  "display": "standalone",
+  "dir": "rtl",
+  "lang": "ar",
+  "background_color": "#f1f5f9",
+  "theme_color": "#0f172a"
+}
