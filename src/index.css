@@ -217,8 +217,8 @@ html.measuring-print .print-hh-page .print-fit-content {
 }
 
 html.measuring-print .print-hh-inner {
-  padding: 2.5mm 3mm !important;
-  gap: 4px !important;
+  padding: 3.5mm 4mm !important;
+  gap: 8px !important;
 }
 
 html.measuring-print .print-hh-page .overflow-x-auto {
@@ -233,20 +233,20 @@ html.measuring-print .print-hh-page .form-table {
 
 html.measuring-print .print-hh-page h2,
 html.measuring-print .print-hh-page h3 {
-  font-size: 12px !important;
+  font-size: 13px !important;
   margin: 0 !important;
 }
 
 html.measuring-print .print-hh-page .skip-badge {
-  font-size: 7.5px !important;
-  padding: 1px 3px !important;
-  line-height: 1.15 !important;
+  font-size: 8px !important;
+  padding: 1.5px 3.5px !important;
+  line-height: 1.2 !important;
 }
 
 html.measuring-print .print-hh-page .print-cols-3 {
   display: grid !important;
   grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-  gap: 4px !important;
+  gap: 5px !important;
 }
 
 html.measuring-print .print-hh-page .print-cols-2 {
@@ -256,72 +256,103 @@ html.measuring-print .print-hh-page .print-cols-2 {
 }
 
 html.measuring-print .print-hh-id-lines {
-  font-size: 9px !important;
-  gap: 4px !important;
+  font-size: 11px !important;
+  line-height: 1.5 !important;
+  gap: 10px !important;
 }
 
 html.measuring-print .print-hh-page .digit-box-input {
-  width: 13px !important;
-  height: 16px !important;
-  font-size: 8.5px !important;
+  width: 17px !important;
+  height: 22px !important;
+  font-size: 10px !important;
 }
 
 html.measuring-print .print-hh-page table .digit-box-input {
-  width: 11px !important;
-  height: 15px !important;
-  font-size: 8px !important;
+  width: 13px !important;
+  height: 22px !important;
+  font-size: 9.5px !important;
 }
 
 html.measuring-print .print-hh-page .choice-12-wrap {
-  gap: 3px !important;
+  gap: 4px !important;
 }
 
 html.measuring-print .print-hh-page .choice-12-btn {
-  width: 14px !important;
-  height: 14px !important;
-  font-size: 8.5px !important;
+  width: 16px !important;
+  height: 16px !important;
+  font-size: 9.5px !important;
   line-height: 1 !important;
 }
 
-html.measuring-print #sec-id .form-table th,
-html.measuring-print #sec-id .form-table td {
-  padding: 1.5px 2px !important;
-  font-size: 8px !important;
-  line-height: 1.15 !important;
+html.measuring-print #sec-id .form-table thead th {
+  padding: 5px 2.5px !important;
+  font-size: 9.4px !important;
+  line-height: 1.32 !important;
 }
 
-html.measuring-print #sec-2 .form-table th,
-html.measuring-print #sec-2 .form-table td {
-  padding: 2.5px 3px !important;
-  font-size: 8.5px !important;
-  line-height: 1.2 !important;
+html.measuring-print #sec-id .form-table tbody td {
+  padding: 7px 2.5px !important;
+  font-size: 9.5px !important;
+  line-height: 1.3 !important;
+  height: 36px !important;
 }
 
-html.measuring-print #sec-3 .form-table th,
-html.measuring-print #sec-3 .form-table td {
-  padding: 1.5px 1.5px !important;
-  font-size: 7.2px !important;
-  line-height: 1.12 !important;
+html.measuring-print #sec-2 .form-table thead th {
+  padding: 7px 4px !important;
+  font-size: 10.5px !important;
+  line-height: 1.36 !important;
+}
+
+html.measuring-print #sec-2 .form-table tbody td {
+  padding: 11px 4px !important;
+  font-size: 10.2px !important;
+  line-height: 1.32 !important;
+  height: 45px !important;
+}
+
+html.measuring-print #sec-3 .form-table thead th {
+  padding: 6px 2px !important;
+  font-size: 9px !important;
+  line-height: 1.28 !important;
+}
+
+html.measuring-print #sec-3 .form-table tbody td {
+  padding: 10px 2px !important;
+  font-size: 9px !important;
+  line-height: 1.28 !important;
+  height: 45px !important;
 }
 
 html.measuring-print #sec-3 table .digit-box-input {
-  width: 10px !important;
-  height: 13px !important;
-  font-size: 7.5px !important;
+  width: 12.5px !important;
+  height: 20px !important;
+  font-size: 9px !important;
 }
 
-html.measuring-print #sec-4 .form-table th,
-html.measuring-print #sec-4 .form-table td {
-  padding: 1px 2px !important;
-  font-size: 7.4px !important;
-  line-height: 1.12 !important;
+html.measuring-print #sec-4 .form-table thead th {
+  padding: 6px 3px !important;
+  font-size: 9.3px !important;
+  line-height: 1.28 !important;
+}
+
+html.measuring-print #sec-4 .form-table tbody td {
+  padding: 9px 3px !important;
+  font-size: 9.2px !important;
+  line-height: 1.28 !important;
+  height: 42px !important;
 }
 
 html.measuring-print #sec-5 .form-table th,
 html.measuring-print #sec-5 .form-table td {
-  padding: 1.5px 4px !important;
-  font-size: 8.5px !important;
-  line-height: 1.18 !important;
+  padding: 4.5px 5px !important;
+  font-size: 9.8px !important;
+  line-height: 1.3 !important;
+}
+
+html.measuring-print #sec-5 table .digit-box-input {
+  width: 16px !important;
+  height: 21px !important;
+  font-size: 9.5px !important;
 }
 
 html.measuring-print #sec-7 .form-table th,
@@ -329,6 +360,12 @@ html.measuring-print #sec-7 .form-table td {
   padding: 1.5px 4px !important;
   font-size: 8.3px !important;
   line-height: 1.18 !important;
+}
+
+html.measuring-print #sec-7 table .digit-box-input {
+  width: 14px !important;
+  height: 17px !important;
+  font-size: 9px !important;
 }
 
 /* ==================== EXACT 1 PAGE = 1 A4 SHEET PRINT RULES ==================== */
@@ -528,11 +565,11 @@ html.measuring-print #sec-7 .form-table td {
   .print-hh-inner {
     flex: 1 1 auto !important;
     box-sizing: border-box !important;
-    padding: 2.5mm 3mm !important;
+    padding: 3.5mm 4mm !important;
     display: flex !important;
     flex-direction: column !important;
     justify-content: flex-start !important;
-    gap: 6px !important;
+    gap: 8px !important;
   }
 
   .print-hh-page .overflow-x-auto {
@@ -547,20 +584,20 @@ html.measuring-print #sec-7 .form-table td {
 
   .print-hh-page h2,
   .print-hh-page h3 {
-    font-size: 12px !important;
+    font-size: 13px !important;
     margin: 0 !important;
   }
 
   .print-hh-page .skip-badge {
-    font-size: 7.5px !important;
-    padding: 1px 3px !important;
-    line-height: 1.15 !important;
+    font-size: 8px !important;
+    padding: 1.5px 3.5px !important;
+    line-height: 1.2 !important;
   }
 
   .print-hh-page .print-cols-3 {
     display: grid !important;
     grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-    gap: 4px !important;
+    gap: 5px !important;
   }
 
   .print-hh-page .print-cols-2 {
@@ -570,8 +607,9 @@ html.measuring-print #sec-7 .form-table td {
   }
 
   .print-hh-id-lines {
-    font-size: 9px !important;
-    gap: 4px !important;
+    font-size: 11px !important;
+    line-height: 1.5 !important;
+    gap: 10px !important;
   }
 
   .print-hh-id-lines > div {
@@ -579,67 +617,97 @@ html.measuring-print #sec-7 .form-table td {
   }
 
   .print-hh-page .digit-box-input {
-    width: 13px !important;
-    height: 16px !important;
-    font-size: 8.5px !important;
+    width: 17px !important;
+    height: 22px !important;
+    font-size: 10px !important;
   }
 
   .print-hh-page table .digit-box-input {
-    width: 11px !important;
-    height: 15px !important;
-    font-size: 8px !important;
+    width: 13px !important;
+    height: 22px !important;
+    font-size: 9.5px !important;
   }
 
   .print-hh-page .choice-12-wrap {
-    gap: 3px !important;
+    gap: 4px !important;
   }
 
   .print-hh-page .choice-12-btn {
-    width: 14px !important;
-    height: 14px !important;
-    font-size: 8.5px !important;
+    width: 16px !important;
+    height: 16px !important;
+    font-size: 9.5px !important;
     line-height: 1 !important;
   }
 
-  #sec-id .form-table th,
-  #sec-id .form-table td {
-    padding: 1.5px 2px !important;
-    font-size: 8px !important;
-    line-height: 1.15 !important;
+  #sec-id .form-table thead th {
+    padding: 5px 2.5px !important;
+    font-size: 9.4px !important;
+    line-height: 1.32 !important;
   }
 
-  #sec-2 .form-table th,
-  #sec-2 .form-table td {
-    padding: 2.5px 3px !important;
-    font-size: 8.5px !important;
-    line-height: 1.2 !important;
+  #sec-id .form-table tbody td {
+    padding: 7px 2.5px !important;
+    font-size: 9.5px !important;
+    line-height: 1.3 !important;
+    height: 36px !important;
   }
 
-  #sec-3 .form-table th,
-  #sec-3 .form-table td {
-    padding: 1.5px 1.5px !important;
-    font-size: 7.2px !important;
-    line-height: 1.12 !important;
+  #sec-2 .form-table thead th {
+    padding: 7px 4px !important;
+    font-size: 10.5px !important;
+    line-height: 1.36 !important;
+  }
+
+  #sec-2 .form-table tbody td {
+    padding: 11px 4px !important;
+    font-size: 10.2px !important;
+    line-height: 1.32 !important;
+    height: 45px !important;
+  }
+
+  #sec-3 .form-table thead th {
+    padding: 6px 2px !important;
+    font-size: 9px !important;
+    line-height: 1.28 !important;
+  }
+
+  #sec-3 .form-table tbody td {
+    padding: 10px 2px !important;
+    font-size: 9px !important;
+    line-height: 1.28 !important;
+    height: 45px !important;
   }
 
   #sec-3 table .digit-box-input {
-    width: 10px !important;
-    height: 13px !important;
-    font-size: 7.5px !important;
+    width: 12.5px !important;
+    height: 20px !important;
+    font-size: 9px !important;
   }
 
-  #sec-4 .form-table th,
-  #sec-4 .form-table td {
-    padding: 1px 2px !important;
-    font-size: 7.4px !important;
-    line-height: 1.12 !important;
+  #sec-4 .form-table thead th {
+    padding: 6px 3px !important;
+    font-size: 9.3px !important;
+    line-height: 1.28 !important;
+  }
+
+  #sec-4 .form-table tbody td {
+    padding: 9px 3px !important;
+    font-size: 9.2px !important;
+    line-height: 1.28 !important;
+    height: 42px !important;
   }
 
   #sec-5 .form-table th,
   #sec-5 .form-table td {
-    padding: 1.5px 4px !important;
-    font-size: 8.5px !important;
-    line-height: 1.18 !important;
+    padding: 4.5px 5px !important;
+    font-size: 9.8px !important;
+    line-height: 1.3 !important;
+  }
+
+  #sec-5 table .digit-box-input {
+    width: 16px !important;
+    height: 21px !important;
+    font-size: 9.5px !important;
   }
 
   #sec-7 .form-table th,
@@ -647,6 +715,12 @@ html.measuring-print #sec-7 .form-table td {
     padding: 1.5px 4px !important;
     font-size: 8.3px !important;
     line-height: 1.18 !important;
+  }
+
+  #sec-7 table .digit-box-input {
+    width: 14px !important;
+    height: 17px !important;
+    font-size: 9px !important;
   }
 
   #sec-7 input[type='checkbox'],

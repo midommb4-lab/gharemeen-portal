@@ -580,8 +580,8 @@ export const HouseholdForm: React.FC<HouseholdFormProps> = ({
                 </tbody>
               </table>
             </div>
-            <PagePrintFooter pageNum={1} pageId="sec-id" />
           </div>
+          <PagePrintFooter pageNum={1} pageId="sec-id" />
         </div>
         </div>
       </section>

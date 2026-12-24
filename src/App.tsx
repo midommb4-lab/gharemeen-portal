@@ -54,7 +54,6 @@ import {
 import { isManagerUser, normalizeEmail } from './services/roles';
 import {
   buildSheetRowValues,
-  CONTACT_STATUS_OPTIONS,
   createEmptyDebtorForm,
   createEmptyHouseholdForm,
   createEmptyOfficeExtras,
@@ -70,7 +69,8 @@ import { DebtorForm } from './components/DebtorForm';
 import { HouseholdForm } from './components/HouseholdForm';
 import { DischargeSheetView } from './components/DischargeSheetView';
 import { CaseNavigator } from './components/CaseNavigator';
-import { CONTACT_BADGE_STYLES, ManagerDashboard } from './components/ManagerDashboard';
+import { ManagerDashboard } from './components/ManagerDashboard';
+import { ContactStatusPage } from './components/ContactStatusPage';
 import { GoogleAuthorizeButton } from './components/GoogleAuthorizeButton';
 import { ConfirmModal } from './components/ConfirmModal';
 import { SheetSettingsModal } from './components/SheetSettingsModal';
@@ -80,7 +80,7 @@ import {
   triggerSingleSheetPrint,
 } from './utils/printFit';
 
-type ActiveTab = 'manager' | 'debtor' | 'household' | 'sheet';
+type ActiveTab = 'manager' | 'debtor' | 'household' | 'contact' | 'sheet';
 
 interface PendingSheetSync {
   caseDocs: CaseDocument[];
@@ -89,7 +89,7 @@ interface PendingSheetSync {
 
 type PendingNavigationTarget =
   | { kind: 'new' }
-  | { kind: 'case'; caseDoc: CaseDocument };
+  | { kind: 'case'; caseDoc: CaseDocument; targetTab?: ActiveTab };
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -502,7 +502,7 @@ export default function App() {
     setErrorBanner(null);
   };
 
-  const applyLoadCaseImmediate = (c: CaseDocument) => {
+  const applyLoadCaseImmediate = (c: CaseDocument, targetTab?: ActiveTab) => {
     try {
       const parsedDebtor = JSON.parse(c.debtorFormJson) as DebtorFormData;
       const parsedHousehold = JSON.parse(c.householdFormJson) as HouseholdFormData;
@@ -522,7 +522,9 @@ export default function App() {
       setContactNotes(c.contactNotes || '');
       setEditingCaseId(c.id);
       setIsDirty(false);
-      setActiveTab((prev) => (prev === 'sheet' || prev === 'manager' ? 'debtor' : prev));
+      setActiveTab((prev) =>
+        targetTab || (prev === 'sheet' || prev === 'manager' ? 'debtor' : prev)
+      );
       setErrorBanner(null);
       setSuccessBanner(
         `تم فتح حالة #${c.serialNumber}: ${c.debtorName || 'بدون اسم'}`
@@ -541,13 +543,17 @@ export default function App() {
     setSuccessBanner('تم فتح استمارة لحالة جديدة.');
   };
 
-  const requestNavigateToCase = (c: CaseDocument) => {
-    if (c.id === editingCaseId && activeTab !== 'sheet' && activeTab !== 'manager') return;
-    if (isDirty) {
-      setPendingNav({ kind: 'case', caseDoc: c });
+  const requestNavigateToCase = (c: CaseDocument, targetTab?: ActiveTab) => {
+    if (c.id === editingCaseId && activeTab !== 'sheet' && activeTab !== 'manager' && !targetTab) return;
+    if (c.id === editingCaseId && targetTab) {
+      setActiveTab(targetTab);
       return;
     }
-    applyLoadCaseImmediate(c);
+    if (isDirty) {
+      setPendingNav({ kind: 'case', caseDoc: c, targetTab });
+      return;
+    }
+    applyLoadCaseImmediate(c, targetTab);
   };
 
   const saveCurrentCase = useCallback(
@@ -797,6 +803,55 @@ export default function App() {
     setIsDirty(true);
   };
 
+  const handleQuickUpdateCaseStatus = async (
+    c: CaseDocument,
+    nextStatus: ContactStatus
+  ) => {
+    const activeUser = auth.currentUser;
+    if (!activeUser) {
+      setErrorBanner('يرجى تسجيل الدخول بحساب Google أولاً لتحديث موقف التواصل.');
+      return;
+    }
+    const now = new Date().toISOString();
+    const byName =
+      nextStatus === 'جديدة'
+        ? ''
+        : (activeUser.displayName || activeUser.email || c.assignedToName || 'باحث').slice(0, 120);
+    const at = nextStatus === 'جديدة' ? '' : now;
+
+    if (c.id === editingCaseId) {
+      setContactStatus(nextStatus);
+      setContactedByName(byName);
+      setContactedAt(at);
+    }
+
+    const patch = {
+      contactStatus: nextStatus,
+      contactedByName: byName,
+      contactedAt: at,
+      googleSheetSynced: isManagerUser(activeUser) ? c.googleSheetSynced : false,
+      updatedAt: now,
+    };
+
+    const ref = doc(db, 'cases', c.id);
+    if (navigator.onLine) {
+      try {
+        await updateDoc(ref, patch);
+        setSuccessBanner(`تم تحديث موقف التواصل لحالة #${c.serialNumber} (${c.debtorName}) إلى "${nextStatus}".`);
+      } catch (err) {
+        const rawMsg = err instanceof Error ? err.message : String(err);
+        setErrorBanner(
+          rawMsg.toLowerCase().includes('permission')
+            ? 'تعذر التحديث: تأكد من تفعيل الحساب ضمن فريق الباحثين.'
+            : 'تعذر تحديث موقف التواصل.'
+        );
+      }
+    } else {
+      updateDoc(ref, patch).catch((err) => console.error('Offline contact update failed:', err));
+      setSuccessBanner(`تم حفظ موقف التواصل "${nextStatus}" لحالة #${c.serialNumber} أوفلاين.`);
+    }
+  };
+
   // ==================== MANAGER ACTIONS ====================
   const handleAddResearcher = async (r: { name: string; email: string; code: string }) => {
     if (!isManager) return;
@@ -1007,7 +1062,7 @@ export default function App() {
       applyNewCaseImmediate();
       setSuccessBanner('تم حفظ التعديلات وفتح حالة جديدة.');
     } else {
-      applyLoadCaseImmediate(target.caseDoc);
+      applyLoadCaseImmediate(target.caseDoc, target.targetTab);
     }
   };
 
@@ -1018,7 +1073,7 @@ export default function App() {
     if (target.kind === 'new') {
       applyNewCaseImmediate();
     } else {
-      applyLoadCaseImmediate(target.caseDoc);
+      applyLoadCaseImmediate(target.caseDoc, target.targetTab);
     }
   };
 
@@ -1270,6 +1325,18 @@ export default function App() {
               </button>
               <button
                 type="button"
+                onClick={() => setActiveTab('contact')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition ${
+                  activeTab === 'contact'
+                    ? 'bg-blue-700 text-white shadow-xs'
+                    : 'text-slate-700 hover:bg-white'
+                }`}
+              >
+                <PhoneCall className="h-3.5 w-3.5" />
+                <span>متابعة التواصل</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setActiveTab('sheet')}
                 className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition ${
                   activeTab === 'sheet'
@@ -1440,8 +1507,8 @@ export default function App() {
           </div>
         )}
 
-        {/* Case Switcher & Navigation Bar (on form tabs) */}
-        {(activeTab === 'debtor' || activeTab === 'household') && (
+        {/* Case Switcher & Navigation Bar (on form & contact tabs) */}
+        {(activeTab === 'debtor' || activeTab === 'household' || activeTab === 'contact') && (
           <CaseNavigator
             cases={cases}
             activeCaseId={editingCaseId}
@@ -1452,81 +1519,11 @@ export default function App() {
             autoSaving={autoSaving}
             lastAutoSaveAt={lastAutoSaveAt}
             isOnline={isOnline}
-            onSelectCase={requestNavigateToCase}
+            onSelectCase={(c) => requestNavigateToCase(c)}
             onNewCase={requestNavigateToNewCase}
             onSaveAndNewCase={handleSaveAndNewCase}
             saving={saving}
           />
-        )}
-
-        {/* Live Contact Status Bar + Researcher Assignment Bar (on form tabs) */}
-        {(activeTab === 'debtor' || activeTab === 'household') && (
-          <div className="no-print mx-auto max-w-[1160px] rounded-xl border border-blue-200 bg-white px-4 py-3 shadow-xs space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-extrabold text-slate-900">
-                <PhoneCall className="h-4 w-4 text-blue-700" />
-                <span>موقف التواصل مع الحالة (يظهر لحظياً للمديرة):</span>
-                <span
-                  className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
-                    CONTACT_BADGE_STYLES[contactStatus]
-                  }`}
-                >
-                  {contactStatus}
-                </span>
-              </div>
-
-              {isManager && (
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="font-bold text-slate-600">إسناد للباحث:</span>
-                  <select
-                    value={assignedToEmail}
-                    onChange={(e) => {
-                      const em = e.target.value;
-                      const found = researchers.find((r) => r.email === em);
-                      setAssignedToEmail(found?.email || '');
-                      setAssignedToName(found?.name || '');
-                      setIsDirty(true);
-                    }}
-                    className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold outline-none focus:border-slate-900"
-                  >
-                    <option value="">غير مسندة</option>
-                    {researchers.map((r) => (
-                      <option key={r.id} value={r.email}>
-                        {r.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              {CONTACT_STATUS_OPTIONS.map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => handleChangeContactStatus(st)}
-                  className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
-                    contactStatus === st
-                      ? 'border-slate-900 bg-slate-900 text-white shadow-xs'
-                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  {st}
-                </button>
-              ))}
-              <input
-                type="text"
-                value={contactNotes}
-                onChange={(e) => {
-                  setContactNotes(e.target.value);
-                  setIsDirty(true);
-                }}
-                placeholder="ملاحظة سريعة عن التواصل (مثال: تم الاتصال وتحديد موعد الزيارة)..."
-                className="flex-1 min-w-[200px] rounded-lg border border-slate-300 px-3 py-1.5 text-xs outline-none focus:border-slate-900"
-              />
-            </div>
-          </div>
         )}
 
         {/* Compact Office/Sheet Extra Fields Bar */}
@@ -1639,6 +1636,38 @@ export default function App() {
             data={householdForm}
             onChange={updateHouseholdForm}
             onSyncShared={handleSyncFromHousehold}
+          />
+        )}
+
+        {activeTab === 'contact' && (
+          <ContactStatusPage
+            cases={cases}
+            activeCaseId={editingCaseId}
+            currentSerial={nextSerialNumber}
+            currentDebtorName={(debtorForm.name || householdForm.debtorFullName).trim()}
+            contactStatus={contactStatus}
+            contactedByName={contactedByName}
+            contactedAt={contactedAt}
+            contactNotes={contactNotes}
+            assignedToEmail={assignedToEmail}
+            researchers={researchers}
+            isManager={isManager}
+            saving={saving}
+            onChangeContactStatus={handleChangeContactStatus}
+            onChangeContactNotes={(notes) => {
+              setContactNotes(notes);
+              setIsDirty(true);
+            }}
+            onChangeAssignedResearcher={(em, nm) => {
+              setAssignedToEmail(em);
+              setAssignedToName(nm);
+              setIsDirty(true);
+            }}
+            onSaveCurrentCase={() =>
+              void saveCurrentCase({ promptGoogleSheet: false, openNewAfter: false })
+            }
+            onOpenCaseForm={(c) => requestNavigateToCase(c, 'debtor')}
+            onQuickUpdateCaseStatus={handleQuickUpdateCaseStatus}
           />
         )}
 
