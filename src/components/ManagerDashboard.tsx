@@ -1,9 +1,12 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
+  Download,
+  FileCheck2,
   FileEdit,
   FileSpreadsheet,
+  Loader2,
   PhoneCall,
   Plus,
   Search,
@@ -19,10 +22,13 @@ import {
   type ContactStatus,
   type ResearcherProfile,
 } from '../types/forms';
+import type { CasePdfPackageMeta } from '../utils/requiredDocs';
+import { parseXlsxBuffer, type ParsedExcelCaseRow } from '../utils/xlsxImport';
 
 interface ManagerDashboardProps {
   cases: CaseDocument[];
   researchers: ResearcherProfile[];
+  pdfPackagesMap: Record<string, CasePdfPackageMeta>;
   onAddResearcher: (r: { name: string; email: string; code: string }) => Promise<void>;
   onDeleteResearcher: (r: ResearcherProfile) => Promise<void>;
   onCreateAssignedCase: (input: {
@@ -50,12 +56,17 @@ interface ManagerDashboardProps {
     }>,
     assignMode: 'round_robin' | string
   ) => Promise<void>;
+  onImportExcelFileRows: (
+    rows: ParsedExcelCaseRow[],
+    assignMode: 'round_robin' | string
+  ) => Promise<void>;
   onReassignCase: (
     c: CaseDocument,
     assignedToEmail: string,
     assignedToName: string
   ) => Promise<void>;
   onOpenCase: (c: CaseDocument) => void;
+  onDownloadPdfPackage: (meta: CasePdfPackageMeta) => Promise<void>;
   onRequestSyncCase: (c: CaseDocument) => void;
   onRequestSyncAllUnsynced: () => void;
   onOpenMasterSheet: () => void;
@@ -72,12 +83,15 @@ export const CONTACT_BADGE_STYLES: Record<ContactStatus, string> = {
 export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
   cases,
   researchers,
+  pdfPackagesMap,
   onAddResearcher,
   onDeleteResearcher,
   onCreateAssignedCase,
   onBulkImportCases,
+  onImportExcelFileRows,
   onReassignCase,
   onOpenCase,
+  onDownloadPdfPackage,
   onRequestSyncCase,
   onRequestSyncAllUnsynced,
   onOpenMasterSheet,
@@ -100,11 +114,16 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
   const [newAssignEmail, setNewAssignEmail] = useState('');
   const [creatingCase, setCreatingCase] = useState(false);
 
-  // Bulk import state
+  // Bulk & XLSX import state
   const [showBulk, setShowBulk] = useState(false);
   const [bulkText, setBulkText] = useState('');
   const [bulkAssignMode, setBulkAssignMode] = useState<string>('round_robin');
   const [importingBulk, setImportingBulk] = useState(false);
+  const [xlsxFileName, setXlsxFileName] = useState('');
+  const [xlsxParsedRows, setXlsxParsedRows] = useState<ParsedExcelCaseRow[]>([]);
+  const [xlsxError, setXlsxError] = useState('');
+  const xlsxInputRef = useRef<HTMLInputElement | null>(null);
+  const [downloadingPdfId, setDownloadingPdfId] = useState<string | null>(null);
 
   // Filters
   const [filterResearcher, setFilterResearcher] = useState<string>('ALL');
@@ -117,8 +136,9 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
     const fieldVisit = cases.filter((c) => c.contactStatus === 'تم النزول الميداني').length;
     const completed = cases.filter((c) => c.contactStatus === 'مكتملة للمراجعة').length;
     const unsynced = cases.filter((c) => !c.googleSheetSynced).length;
-    return { total, contacted, fieldVisit, completed, unsynced };
-  }, [cases]);
+    const pdfCount = Object.keys(pdfPackagesMap).length;
+    return { total, contacted, fieldVisit, completed, unsynced, pdfCount };
+  }, [cases, pdfPackagesMap]);
 
   const filteredCases = useMemo(() => {
     const q = searchText.trim().toLowerCase();
@@ -232,6 +252,49 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
     }
   };
 
+  const handleXlsxFilePick = async (file: File | null) => {
+    setXlsxError('');
+    setXlsxParsedRows([]);
+    setXlsxFileName('');
+    if (!file) return;
+    try {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      const rows = parseXlsxBuffer(buf);
+      if (rows.length === 0) {
+        setXlsxError('لم يتم العثور على صفوف حالات صالحة داخل ملف الإكسل.');
+        return;
+      }
+      setXlsxFileName(file.name);
+      setXlsxParsedRows(rows);
+    } catch (err) {
+      setXlsxError(err instanceof Error ? err.message : 'تعذر قراءة ملف الإكسل (.xlsx).');
+    } finally {
+      if (xlsxInputRef.current) xlsxInputRef.current.value = '';
+    }
+  };
+
+  const handleImportXlsxSubmit = async () => {
+    if (xlsxParsedRows.length === 0) return;
+    setImportingBulk(true);
+    try {
+      await onImportExcelFileRows(xlsxParsedRows, bulkAssignMode);
+      setXlsxParsedRows([]);
+      setXlsxFileName('');
+      setShowBulk(false);
+    } finally {
+      setImportingBulk(false);
+    }
+  };
+
+  const handleDownloadPdf = async (meta: CasePdfPackageMeta) => {
+    setDownloadingPdfId(meta.caseId);
+    try {
+      await onDownloadPdfPackage(meta);
+    } finally {
+      setDownloadingPdfId(null);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-[1320px] space-y-5">
       {/* Header & KPI Strip */}
@@ -267,7 +330,7 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
             <div className="text-[11px] font-bold text-slate-500">إجمالي الحالات</div>
             <div className="text-2xl font-extrabold text-slate-900 mt-0.5">{stats.total}</div>
@@ -283,6 +346,10 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
           <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3">
             <div className="text-[11px] font-bold text-emerald-700">مكتملة للمراجعة</div>
             <div className="text-2xl font-extrabold text-emerald-900 mt-0.5">{stats.completed}</div>
+          </div>
+          <div className="rounded-lg border border-teal-200 bg-teal-50/70 p-3">
+            <div className="text-[11px] font-bold text-teal-800">ملفات PDF مكتملة</div>
+            <div className="text-2xl font-extrabold text-teal-900 mt-0.5">{stats.pdfCount}</div>
           </div>
           <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3">
             <div className="text-[11px] font-bold text-amber-800">بانتظار الترحيل للشيت</div>
@@ -494,12 +561,68 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
               </button>
             </form>
           ) : (
-            <div className="space-y-2.5 text-xs">
+            <div className="space-y-3 text-xs">
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-extrabold text-emerald-950">
+                      رفع ملف شيت إكسل كامل (.xlsx)
+                    </div>
+                    <div className="text-[11px] text-emerald-800">
+                      يقرأ الأعمدة (A–Z) كاملةً (الاسم، القومي، النوع، الزوج/ة، عدد الأفراد، الحالة الاجتماعية، الدخل، الإنفاق، الاستحقاق).
+                    </div>
+                  </div>
+                  <input
+                    ref={xlsxInputRef}
+                    type="file"
+                    accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    className="hidden"
+                    onChange={(e) => handleXlsxFilePick(e.target.files?.[0] || null)}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => xlsxInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 font-extrabold text-white hover:bg-emerald-800"
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5" />
+                    <span>اختيار ملف .xlsx</span>
+                  </button>
+                </div>
+
+                {xlsxError && (
+                  <div className="rounded-lg bg-rose-50 border border-rose-200 px-2.5 py-1.5 text-rose-800 font-bold">
+                    {xlsxError}
+                  </div>
+                )}
+
+                {xlsxParsedRows.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white border border-emerald-200 px-3 py-2">
+                    <div className="text-emerald-950 font-bold">
+                      الملف: <span className="font-mono">{xlsxFileName}</span> — تم اكتشاف{' '}
+                      <span className="text-emerald-700">{xlsxParsedRows.length}</span> حالة صالحة
+                    </div>
+                    <button
+                      type="button"
+                      disabled={importingBulk}
+                      onClick={handleImportXlsxSubmit}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 font-extrabold text-white hover:bg-slate-800 disabled:opacity-50"
+                    >
+                      {importingBulk ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="h-3.5 w-3.5" />
+                      )}
+                      <span>استيراد وتوزيع الـ {xlsxParsedRows.length} حالة</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
               <p className="text-slate-600">
-                انسخ الصفوف مباشرة من Excel والصقها هنا (كل سطر حالة بالترتيب: <strong>الاسم، الرقم القومي، التليفون، المحافظة، المركز، الموقف القانوني، مبلغ الدين، الدائن</strong>):
+                أو انسخ الصفوف مباشرة من Excel والصقها هنا (كل سطر حالة بالترتيب: <strong>الاسم، الرقم القومي، التليفون، المحافظة، المركز، الموقف القانوني، مبلغ الدين، الدائن</strong>):
               </p>
               <textarea
-                rows={5}
+                rows={4}
                 value={bulkText}
                 onChange={(e) => setBulkText(e.target.value)}
                 placeholder="محمد أحمد علي&#9;28505121400123&#9;01012345678&#9;الإسماعيلية&#9;أبو صوير&#9;مديون&#9;15000&#9;بنك مصر"
@@ -528,7 +651,7 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 font-extrabold text-white hover:bg-emerald-800 disabled:opacity-50"
                 >
                   <Upload className="h-3.5 w-3.5" />
-                  <span>{importingBulk ? 'جارٍ الاستيراد...' : 'استيراد وتوزيع الحالات'}</span>
+                  <span>{importingBulk ? 'جارٍ الاستيراد...' : 'استيراد الصفوف الملصوقة'}</span>
                 </button>
               </div>
             </div>
@@ -599,19 +722,21 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
                 <th className="p-2.5">موقف التواصل والبحث</th>
                 <th className="p-2.5 text-center">الاستحقاق</th>
                 <th className="p-2.5 text-center">شيت المتطوعين</th>
+                <th className="p-2.5 text-center">ملف PDF</th>
                 <th className="p-2.5 text-center">فتح</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
               {filteredCases.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="p-8 text-center text-slate-500">
+                  <td colSpan={10} className="p-8 text-center text-slate-500">
                     لا توجد حالات مطابقة حالياً.
                   </td>
                 </tr>
               ) : (
                 filteredCases.map((c) => {
                   const status: ContactStatus = c.contactStatus || 'جديدة';
+                  const pdfPkg = pdfPackagesMap[c.id];
                   return (
                     <tr key={c.id} className="hover:bg-slate-50">
                       <td className="p-2.5 text-center font-bold text-slate-500">
@@ -698,6 +823,31 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
                             <Clock className="h-3 w-3" />
                             ترحيل
                           </button>
+                        )}
+                      </td>
+                      <td className="p-2.5 text-center">
+                        {pdfPkg ? (
+                          <button
+                            type="button"
+                            disabled={downloadingPdfId === c.id}
+                            onClick={() => handleDownloadPdf(pdfPkg)}
+                            title={`تحميل ${pdfPkg.fileName}`}
+                            className="inline-flex items-center gap-1 rounded-full bg-teal-100 px-2.5 py-0.5 text-[10px] font-bold text-teal-900 hover:bg-teal-200 disabled:opacity-60"
+                          >
+                            {downloadingPdfId === c.id ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Download className="h-3 w-3" />
+                            )}
+                            <span>
+                              PDF ({pdfPkg.pageCount}ص)
+                            </span>
+                          </button>
+                        ) : (
+                          <span className="inline-flex items-center gap-0.5 text-[10px] text-slate-400">
+                            <FileCheck2 className="h-3 w-3 opacity-40" />
+                            <span>غير مرسل</span>
+                          </span>
                         )}
                       </td>
                       <td className="p-2.5 text-center">

@@ -38,6 +38,28 @@ rules_version = '2';
 //    - sheetTabName: string (required, size 1..120)
 //    - updatedAt: string (required, size 1..40)
 //
+// 4. Collection `casePdfPackages/{caseId}`:
+//    - caseId: string (required, immutable, == doc id, size 1..128)
+//    - ownerId: string (required, immutable, matches parent case ownerId, size 1..128)
+//    - assignedToEmail: string (required, matches parent case assignedToEmail, lowercase email or '', size <= 160)
+//    - debtorName: string (required, size 1..160)
+//    - caseCategory: string (required, in ['health_insurance', 'debtor_verdict'])
+//    - fileName: string (required, size 1..220)
+//    - pageCount: int (required, 1..200)
+//    - byteLength: int (required, 1..10000000)
+//    - chunkCount: int (required, 1..24)
+//    - requiredCount: int (required, 1..30)
+//    - checklistSummaryJson: string (required, size 2..10000)
+//    - sentByName: string (required, size 1..120)
+//    - sentAt: string (required, size 1..40)
+//    - updatedAt: string (required, size 1..40)
+//
+// 5. Subcollection `casePdfPackages/{caseId}/chunks/{chunkIndex}`:
+//    - caseId: string (required, == caseId, size 1..128)
+//    - chunkIndex: int (required, 0..23, matches chunkIndex doc id)
+//    - data: string (required, size 1..700000)
+//    - updatedAt: string (required, size 1..40)
+//
 // Access Matrix:
 // - `cases/{caseId}`:
 //   - get, list: Manager (`isAdmin()`) OR owner of an UNASSIGNED case (`ownerId == uid && assignedToEmail == ''`) OR assigned researcher (`email_verified == true && assignedToEmail == token.email.lower()`)
@@ -48,6 +70,10 @@ rules_version = '2';
 //   - get, list, create, update, delete: Manager (`isAdmin()`) only; document id must equal the lowercase email
 // - `userSettings/{userId}`:
 //   - get, create, update, delete: Manager only AND owner (`isAdmin() && isOwner(userId)`); list denied
+// - `casePdfPackages/{caseId}` and `casePdfPackages/{caseId}/chunks/{chunkIndex}`:
+//   - get, list: Manager (`isAdmin()`) OR owner of unassigned case (`ownerId == uid && assignedToEmail == ''`) OR assigned researcher (matching parent `cases/{caseId}` on chunks)
+//   - create, update: Manager (`isAdmin()`) OR active researcher owning unassigned parent case or assigned to parent case; strict schema & parent case `ownerId`/`assignedToEmail` binding
+//   - delete: Manager (`isAdmin()`) only
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -61,8 +87,10 @@ service cloud.firestore {
 
     function isAdmin() {
       return isAuthenticated()
-        && request.auth.token.email == 'midommb4@gmail.com'
-        && request.auth.token.email_verified == true;
+        && 'email' in request.auth.token
+        && 'email_verified' in request.auth.token
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() == 'midommb4@gmail.com';
     }
 
     function isAssignedResearcher(data) {
@@ -74,6 +102,8 @@ service cloud.firestore {
 
     function isActiveResearcher() {
       return isAuthenticated()
+        && 'email' in request.auth.token
+        && 'email_verified' in request.auth.token
         && request.auth.token.email_verified == true
         && exists(/databases/$(database)/documents/researchers/$(request.auth.token.email.lower()))
         && get(/databases/$(database)/documents/researchers/$(request.auth.token.email.lower())).data.active == true;
@@ -215,6 +245,94 @@ service cloud.firestore {
         && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 40;
     }
 
+    function canWriteCasePackage(caseId) {
+      return isAdmin()
+        || (
+          isActiveResearcher()
+          && exists(/databases/$(database)/documents/cases/$(caseId))
+          && (
+            (
+              get(/databases/$(database)/documents/cases/$(caseId)).data.ownerId == request.auth.uid
+              && get(/databases/$(database)/documents/cases/$(caseId)).data.assignedToEmail == ''
+            )
+            || (
+              get(/databases/$(database)/documents/cases/$(caseId)).data.assignedToEmail is string
+              && get(/databases/$(database)/documents/cases/$(caseId)).data.assignedToEmail.size() > 0
+              && get(/databases/$(database)/documents/cases/$(caseId)).data.assignedToEmail == request.auth.token.email.lower()
+            )
+          )
+        );
+    }
+
+    function matchesParentCaseOwnership(data, caseId) {
+      return exists(/databases/$(database)/documents/cases/$(caseId))
+        && data.ownerId == get(/databases/$(database)/documents/cases/$(caseId)).data.ownerId
+        && data.assignedToEmail == get(/databases/$(database)/documents/cases/$(caseId)).data.assignedToEmail;
+    }
+
+    function isValidCasePdfPackage(data, caseId) {
+      return data.keys().hasAll([
+          'caseId',
+          'ownerId',
+          'assignedToEmail',
+          'debtorName',
+          'caseCategory',
+          'fileName',
+          'pageCount',
+          'byteLength',
+          'chunkCount',
+          'requiredCount',
+          'checklistSummaryJson',
+          'sentByName',
+          'sentAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'caseId',
+          'ownerId',
+          'assignedToEmail',
+          'debtorName',
+          'caseCategory',
+          'fileName',
+          'pageCount',
+          'byteLength',
+          'chunkCount',
+          'requiredCount',
+          'checklistSummaryJson',
+          'sentByName',
+          'sentAt',
+          'updatedAt'
+        ])
+        && data.caseId is string && data.caseId == caseId && data.caseId.size() > 0 && data.caseId.size() <= 128
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.assignedToEmail is string && data.assignedToEmail.size() <= 160
+        && (
+          data.assignedToEmail == ''
+          || (isValidEmail(data.assignedToEmail) && data.assignedToEmail == data.assignedToEmail.lower())
+        )
+        && data.debtorName is string && data.debtorName.size() > 0 && data.debtorName.size() <= 160
+        && data.caseCategory in ['health_insurance', 'debtor_verdict']
+        && data.fileName is string && data.fileName.size() > 0 && data.fileName.size() <= 220
+        && data.pageCount is int && data.pageCount >= 1 && data.pageCount <= 200
+        && data.byteLength is int && data.byteLength >= 1 && data.byteLength <= 10000000
+        && data.chunkCount is int && data.chunkCount >= 1 && data.chunkCount <= 24
+        && data.requiredCount is int && data.requiredCount >= 1 && data.requiredCount <= 30
+        && data.checklistSummaryJson is string && data.checklistSummaryJson.size() >= 2 && data.checklistSummaryJson.size() <= 10000
+        && data.sentByName is string && data.sentByName.size() > 0 && data.sentByName.size() <= 120
+        && data.sentAt is string && data.sentAt.size() > 0 && data.sentAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 40;
+    }
+
+    function isValidCasePdfChunk(data, caseId, chunkIndex) {
+      return chunkIndex.matches("^([0-9]|1[0-9]|2[0-3])$")
+        && data.keys().hasAll(['caseId', 'chunkIndex', 'data', 'updatedAt'])
+        && data.keys().hasOnly(['caseId', 'chunkIndex', 'data', 'updatedAt'])
+        && data.caseId is string && data.caseId == caseId && data.caseId.size() > 0 && data.caseId.size() <= 128
+        && data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex < 24 && string(data.chunkIndex) == chunkIndex
+        && data.data is string && data.data.size() > 0 && data.data.size() <= 700000
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 40;
+    }
+
     match /cases/{caseId} {
       allow get, list: if isAdmin()
         || (isActiveResearcher() && resource.data.ownerId == request.auth.uid && resource.data.assignedToEmail == '')
@@ -286,6 +404,28 @@ service cloud.firestore {
       allow update: if isAdmin() && isOwner(userId)
         && isValidUserSheetSettings(request.resource.data)
         && areImmutableFieldsUnchanged(['ownerId']);
+    }
+
+    match /casePdfPackages/{caseId} {
+      allow get: if canWriteCasePackage(caseId);
+      allow list: if isAdmin()
+        || (isActiveResearcher() && resource.data.ownerId == request.auth.uid && resource.data.assignedToEmail == '')
+        || isAssignedResearcher(resource.data);
+      allow create: if isValidCasePdfPackage(request.resource.data, caseId)
+        && matchesParentCaseOwnership(request.resource.data, caseId)
+        && canWriteCasePackage(caseId);
+      allow update: if isValidCasePdfPackage(request.resource.data, caseId)
+        && areImmutableFieldsUnchanged(['caseId', 'ownerId'])
+        && matchesParentCaseOwnership(request.resource.data, caseId)
+        && canWriteCasePackage(caseId);
+      allow delete: if isAdmin();
+
+      match /chunks/{chunkIndex} {
+        allow get, list: if canWriteCasePackage(caseId);
+        allow create, update: if isValidCasePdfChunk(request.resource.data, caseId, chunkIndex)
+          && canWriteCasePackage(caseId);
+        allow delete: if canWriteCasePackage(caseId);
+      }
     }
   }
 }

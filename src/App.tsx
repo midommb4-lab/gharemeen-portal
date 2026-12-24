@@ -4,6 +4,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   onSnapshot,
   query,
   setDoc,
@@ -18,6 +19,7 @@ import {
   FilePlus2,
   FileSpreadsheet,
   FileText,
+  FolderOpen,
   Inbox,
   LogOut,
   PhoneCall,
@@ -79,16 +81,35 @@ import { CaseNavigator } from './components/CaseNavigator';
 import { ManagerDashboard } from './components/ManagerDashboard';
 import { ContactStatusPage } from './components/ContactStatusPage';
 import { AssignedCasesPage } from './components/AssignedCasesPage';
+import { RequiredDocumentsPage } from './components/RequiredDocumentsPage';
 import { GoogleAuthorizeButton } from './components/GoogleAuthorizeButton';
 import { ConfirmModal } from './components/ConfirmModal';
 import { SheetSettingsModal } from './components/SheetSettingsModal';
+import {
+  reassembleChunksToPdfBlob,
+  splitPdfBytesToBase64Chunks,
+} from './utils/pdfBundle';
+import type {
+  CaseDocCategory,
+  CasePdfPackageMeta,
+  LocalDocumentAttachment,
+  RequiredDocumentItem,
+} from './utils/requiredDocs';
+import { excelRowToCasePayload, type ParsedExcelCaseRow } from './utils/xlsxImport';
 import {
   cleanupAfterPrint,
   prepareForPrint,
   triggerSingleSheetPrint,
 } from './utils/printFit';
 
-type ActiveTab = 'manager' | 'assigned' | 'debtor' | 'household' | 'contact' | 'sheet';
+type ActiveTab =
+  | 'manager'
+  | 'assigned'
+  | 'debtor'
+  | 'household'
+  | 'contact'
+  | 'documents'
+  | 'sheet';
 
 interface PendingSheetSync {
   caseDocs: CaseDocument[];
@@ -132,6 +153,7 @@ export default function App() {
   // Persisted data from Firestore (live + persistent offline cache)
   const [cases, setCases] = useState<CaseDocument[]>([]);
   const [researchers, setResearchers] = useState<ResearcherProfile[]>([]);
+  const [pdfPackagesMap, setPdfPackagesMap] = useState<Record<string, CasePdfPackageMeta>>({});
 
   // Dual Admin + Researcher: midommb4@gmail.com is always available in the researchers list
   const effectiveResearchers = useMemo<ResearcherProfile[]>(() => {
@@ -204,15 +226,19 @@ export default function App() {
   useEffect(() => {
     let unsubCasesA: Unsubscribe | null = null;
     let unsubCasesB: Unsubscribe | null = null;
+    let unsubPdfsA: Unsubscribe | null = null;
+    let unsubPdfsB: Unsubscribe | null = null;
     let unsubResearchers: Unsubscribe | null = null;
     let unsubSettings: Unsubscribe | null = null;
 
     const cleanupListeners = () => {
       unsubCasesA?.();
       unsubCasesB?.();
+      unsubPdfsA?.();
+      unsubPdfsB?.();
       unsubResearchers?.();
       unsubSettings?.();
-      unsubCasesA = unsubCasesB = unsubResearchers = unsubSettings = null;
+      unsubCasesA = unsubCasesB = unsubPdfsA = unsubPdfsB = unsubResearchers = unsubSettings = null;
     };
 
     const unsubAuth = onAuthStateChanged(auth, (currentUser) => {
@@ -224,6 +250,7 @@ export default function App() {
         clearAccessToken();
         setCases([]);
         setResearchers([]);
+        setPdfPackagesMap({});
         setRemoteRows(null);
         return;
       }
@@ -231,6 +258,22 @@ export default function App() {
       const managerFlag = isManagerUser(currentUser);
 
       if (managerFlag) {
+        // Manager sees ALL compiled PDF packages
+        unsubPdfsA = onSnapshot(
+          collection(db, 'casePdfPackages'),
+          { includeMetadataChanges: true },
+          (snap) => {
+            const next: Record<string, CasePdfPackageMeta> = {};
+            snap.docs.forEach((d) => {
+              next[d.id] = d.data() as CasePdfPackageMeta;
+            });
+            setPdfPackagesMap(next);
+          },
+          (err) => {
+            console.error('casePdfPackages list error:', err);
+          }
+        );
+
         // Manager sees ALL cases across ALL researchers in real time
         unsubCasesA = onSnapshot(
           collection(db, 'cases'),
@@ -372,6 +415,58 @@ export default function App() {
                   );
                 }
               }
+            }
+          );
+        }
+
+        const ownedPdfs = new Map<string, CasePdfPackageMeta>();
+        const assignedPdfs = new Map<string, CasePdfPackageMeta>();
+        const emitMergedPdfs = () => {
+          const next: Record<string, CasePdfPackageMeta> = {};
+          ownedPdfs.forEach((v, k) => {
+            next[k] = v;
+          });
+          assignedPdfs.forEach((v, k) => {
+            next[k] = v;
+          });
+          setPdfPackagesMap(next);
+        };
+
+        unsubPdfsA = onSnapshot(
+          query(
+            collection(db, 'casePdfPackages'),
+            where('ownerId', '==', currentUser.uid),
+            where('assignedToEmail', '==', '')
+          ),
+          { includeMetadataChanges: true },
+          (snap) => {
+            ownedPdfs.clear();
+            snap.docs.forEach((d) => {
+              ownedPdfs.set(d.id, d.data() as CasePdfPackageMeta);
+            });
+            emitMergedPdfs();
+          },
+          (err) => {
+            console.error('casePdfPackages owned error:', err);
+          }
+        );
+
+        if (emailLower) {
+          unsubPdfsB = onSnapshot(
+            query(
+              collection(db, 'casePdfPackages'),
+              where('assignedToEmail', '==', emailLower)
+            ),
+            { includeMetadataChanges: true },
+            (snap) => {
+              assignedPdfs.clear();
+              snap.docs.forEach((d) => {
+                assignedPdfs.set(d.id, d.data() as CasePdfPackageMeta);
+              });
+              emitMergedPdfs();
+            },
+            (err) => {
+              console.error('casePdfPackages assigned error:', err);
             }
           );
         }
@@ -712,6 +807,12 @@ export default function App() {
         if (navigator.onLine) {
           try {
             await setDoc(ref, payload);
+            if (activeIsManager && existing && pdfPackagesMap[caseId]) {
+              await updateDoc(doc(db, 'casePdfPackages', caseId), {
+                assignedToEmail: resolvedAssignedEmail.slice(0, 160),
+                updatedAt: now,
+              }).catch(() => {});
+            }
           } catch (err) {
             handleFirestoreError(err, OperationType.WRITE, `cases/${caseId}`);
           }
@@ -1077,18 +1178,189 @@ export default function App() {
     setSuccessBanner(`تم استيراد وتوزيع ${rows.length} حالة بنجاح.`);
   };
 
+  const handleImportExcelFileRows = async (
+    rows: ParsedExcelCaseRow[],
+    assignMode: 'round_robin' | string
+  ) => {
+    const activeUser = auth.currentUser;
+    if (!activeUser || !isManager || rows.length === 0) return;
+
+    const maxSerial = cases.reduce((acc, c) => Math.max(acc, c.serialNumber || 0), 0);
+    const activeRes = effectiveResearchers.filter((r) => r.active !== false);
+
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      let targetEmail = '';
+      let targetName = '';
+      if (assignMode === 'round_robin' && activeRes.length > 0) {
+        const picked = activeRes[i % activeRes.length];
+        targetEmail = picked.email;
+        targetName = picked.name;
+      } else if (assignMode && assignMode !== 'round_robin') {
+        const found = effectiveResearchers.find((x) => x.email === assignMode);
+        if (found) {
+          targetEmail = found.email;
+          targetName = found.name;
+        }
+      }
+      const serial = maxSerial + i + 1;
+      const caseId = `case_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 7)}`;
+      const payload = excelRowToCasePayload(r, {
+        ownerId: activeUser.uid,
+        serialNumber: serial,
+        assignedToEmail: targetEmail,
+        assignedToName: targetName,
+        spreadsheetId,
+      });
+      await setDoc(doc(db, 'cases', caseId), payload);
+    }
+    setSuccessBanner(`تم استيراد ${rows.length} حالة كاملة من ملف الإكسل وتوزيعها بنجاح.`);
+  };
+
+  const handleSendPdfToManager = async (params: {
+    caseDoc: CaseDocument;
+    category: CaseDocCategory;
+    items: RequiredDocumentItem[];
+    attachments: Record<string, LocalDocumentAttachment>;
+    pdfBytes: Uint8Array;
+    pageCount: number;
+    fileName: string;
+  }) => {
+    const activeUser = auth.currentUser;
+    if (!activeUser) {
+      throw new Error('يرجى تسجيل الدخول بحساب Google أولاً لإرسال ملف الـ PDF للمديرة.');
+    }
+
+    const { caseDoc, category, items, attachments, pdfBytes, pageCount, fileName } = params;
+    const now = new Date().toISOString();
+    const chunks = splitPdfBytesToBase64Chunks(pdfBytes);
+
+    const prevChunkCount = pdfPackagesMap[caseDoc.id]?.chunkCount || 0;
+
+    // 1) Upload binary chunks first so meta doc appears atomically only when complete
+    for (let idx = 0; idx < chunks.length; idx++) {
+      await setDoc(doc(db, 'casePdfPackages', caseDoc.id, 'chunks', String(idx)), {
+        caseId: caseDoc.id,
+        chunkIndex: idx,
+        data: chunks[idx],
+        updatedAt: now,
+      });
+    }
+
+    // 1b) Remove any stale trailing chunks from a larger prior upload
+    for (let idx = chunks.length; idx < prevChunkCount; idx++) {
+      await deleteDoc(doc(db, 'casePdfPackages', caseDoc.id, 'chunks', String(idx))).catch(
+        () => {}
+      );
+    }
+
+    // 2) Commit metadata document in casePdfPackages/{caseId}
+    const meta: CasePdfPackageMeta = {
+      caseId: caseDoc.id,
+      ownerId: caseDoc.ownerId,
+      assignedToEmail: normalizeEmail(caseDoc.assignedToEmail),
+      debtorName: (caseDoc.debtorName || 'حالة').slice(0, 160),
+      caseCategory: category,
+      fileName: fileName.slice(0, 220),
+      pageCount,
+      byteLength: pdfBytes.byteLength,
+      chunkCount: chunks.length,
+      requiredCount: items.length,
+      checklistSummaryJson: JSON.stringify(
+        items.map((it) => ({
+          docKey: it.docKey,
+          title: it.title,
+          fileName: attachments[it.docKey]?.fileName || '',
+        }))
+      ).slice(0, 10000),
+      sentByName: (
+        activeUser.displayName ||
+        activeUser.email ||
+        'الباحث'
+      ).slice(0, 120),
+      sentAt: now,
+      updatedAt: now,
+    };
+
+    await setDoc(doc(db, 'casePdfPackages', caseDoc.id), meta);
+
+    // 3) Best-effort update contactStatus on the case to مكتملة للمراجعة
+    try {
+      await updateDoc(doc(db, 'cases', caseDoc.id), {
+        contactStatus: 'مكتملة للمراجعة',
+        contactedByName: (activeUser.displayName || activeUser.email || '').slice(0, 120),
+        contactedAt: now,
+        updatedAt: now,
+      });
+    } catch {
+      // Non-fatal if case doc was read-only or modified concurrently
+    }
+
+    setSuccessBanner(
+      `تم تجميع ملف الـ PDF المكتمل (${pageCount} صفحات) وإرساله إلى المديرة بنجاح.`
+    );
+  };
+
+  const handleDownloadPdfPackage = async (meta: CasePdfPackageMeta) => {
+    const indices = Array.from({ length: meta.chunkCount }, (_, i) => i);
+    const snaps = await Promise.all(
+      indices.map((idx) =>
+        getDoc(doc(db, 'casePdfPackages', meta.caseId, 'chunks', String(idx)))
+      )
+    );
+    const chunkStrings: string[] = [];
+    for (let i = 0; i < snaps.length; i++) {
+      const snap = snaps[i];
+      if (!snap.exists()) {
+        throw new Error(`جزء الملف رقم ${i + 1} غير موجود أو تعذر تحميله.`);
+      }
+      const d = snap.data() as { data?: string };
+      chunkStrings.push(d.data || '');
+    }
+
+    const blob = reassembleChunksToPdfBlob(chunkStrings);
+    const androidBridge = (
+      window as unknown as {
+        AndroidFiles?: { saveBase64File?: (b64: string, mime: string, name: string) => void };
+      }
+    ).AndroidFiles;
+
+    if (androidBridge && typeof androidBridge.saveBase64File === 'function') {
+      const b64 = chunkStrings.join('');
+      androidBridge.saveBase64File(b64, 'application/pdf', meta.fileName);
+    } else {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = meta.fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }
+    setSuccessBanner(`تم تحميل ملف الـ PDF: ${meta.fileName}`);
+  };
+
   const handleReassignCase = async (
     c: CaseDocument,
     email: string,
     name: string
   ) => {
     if (!isManager) return;
+    const now = new Date().toISOString();
+    const cleanEmail = normalizeEmail(email).slice(0, 160);
     try {
       await updateDoc(doc(db, 'cases', c.id), {
-        assignedToEmail: normalizeEmail(email).slice(0, 160),
+        assignedToEmail: cleanEmail,
         assignedToName: name.slice(0, 120),
-        updatedAt: new Date().toISOString(),
+        updatedAt: now,
       });
+      if (pdfPackagesMap[c.id]) {
+        await updateDoc(doc(db, 'casePdfPackages', c.id), {
+          assignedToEmail: cleanEmail,
+          updatedAt: now,
+        });
+      }
       setSuccessBanner(
         name
           ? `تم إسناد حالة "${c.debtorName}" إلى الباحث ${name}.`
@@ -1397,6 +1669,18 @@ export default function App() {
               </button>
               <button
                 type="button"
+                onClick={() => setActiveTab('documents')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition ${
+                  activeTab === 'documents'
+                    ? 'bg-teal-700 text-white shadow-xs'
+                    : 'text-slate-700 hover:bg-white'
+                }`}
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                <span>الورق المطلوب</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setActiveTab('sheet')}
                 className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition ${
                   activeTab === 'sheet'
@@ -1659,12 +1943,15 @@ export default function App() {
           <ManagerDashboard
             cases={cases}
             researchers={effectiveResearchers}
+            pdfPackagesMap={pdfPackagesMap}
             onAddResearcher={handleAddResearcher}
             onDeleteResearcher={handleDeleteResearcher}
             onCreateAssignedCase={handleCreateAssignedCase}
             onBulkImportCases={handleBulkImportCases}
+            onImportExcelFileRows={handleImportExcelFileRows}
             onReassignCase={handleReassignCase}
             onOpenCase={requestNavigateToCase}
+            onDownloadPdfPackage={handleDownloadPdfPackage}
             onRequestSyncCase={(c) =>
               setPendingSync({
                 caseDocs: [c],
@@ -1741,6 +2028,36 @@ export default function App() {
             }
             onOpenCaseForm={(c) => requestNavigateToCase(c, 'debtor')}
             onQuickUpdateCaseStatus={handleQuickUpdateCaseStatus}
+          />
+        )}
+
+        {activeTab === 'documents' && (
+          <RequiredDocumentsPage
+            activeCaseId={editingCaseId}
+            cases={cases}
+            currentSerial={nextSerialNumber}
+            debtor={debtorForm}
+            household={householdForm}
+            extras={officeExtras}
+            currentSheetRowValues={buildSheetRowValues(
+              nextSerialNumber,
+              debtorForm,
+              householdForm,
+              officeExtras
+            ).map(
+              (v, idx) =>
+                v ||
+                (editingCaseId
+                  ? cases.find((c) => c.id === editingCaseId)?.sheetRowValues?.[idx] || ''
+                  : '')
+            )}
+            isManager={isManager}
+            userEmail={user?.email || ''}
+            userDisplayName={user?.displayName || user?.email || ''}
+            pdfPackagesMap={pdfPackagesMap}
+            onSelectCase={(c) => requestNavigateToCase(c, 'documents')}
+            onSendPdfToManager={handleSendPdfToManager}
+            onDownloadPdfPackage={handleDownloadPdfPackage}
           />
         )}
 

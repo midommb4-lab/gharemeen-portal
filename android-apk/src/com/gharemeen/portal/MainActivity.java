@@ -3,35 +3,50 @@ package com.gharemeen.portal;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.NetworkInfo;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Build;
-import android.webkit.SslErrorHandler;
-import android.net.ConnectivityManager;
-import android.net.NetworkInfo;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Message;
 import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
 import android.print.PrintManager;
+import android.provider.MediaStore;
+import android.util.Base64;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
+import android.webkit.DownloadListener;
 import android.webkit.JavascriptInterface;
+import android.webkit.SslErrorHandler;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.Toast;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
 
 public class MainActivity extends Activity {
     private static final String APP_URL = "https://gharemeen-portal-819867814491.europe-west2.run.app";
     private static final String APP_HOST = "gharemeen-portal-819867814491.europe-west2.run.app";
+    private static final int FILE_CHOOSER_REQUEST_CODE = 1001;
+
     private WebView webView;
     private WebView popupWebView;
     private Dialog popupDialog;
+    private ValueCallback<Uri[]> filePathCallback;
 
     /** Hosts the in-app WebView is allowed to navigate to (own site only). */
     private static boolean isAppHost(Uri uri) {
@@ -131,9 +146,36 @@ public class MainActivity extends Activity {
         WebView.setWebContentsDebuggingEnabled(false);
         configureWebSettings(webView.getSettings());
         webView.addJavascriptInterface(new PrintBridge(), "AndroidPrint");
+        webView.addJavascriptInterface(new FilesBridge(), "AndroidFiles");
+        webView.setDownloadListener(new PdfDownloadListener());
         webView.setWebViewClient(new MainWebViewClient());
         webView.setWebChromeClient(new MainWebChromeClient());
         webView.loadUrl(APP_URL);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != FILE_CHOOSER_REQUEST_CODE) return;
+        if (filePathCallback == null) return;
+
+        Uri[] results = null;
+        if (resultCode == RESULT_OK && data != null) {
+            ClipData clipData = data.getClipData();
+            String dataString = data.getDataString();
+            if (clipData != null && clipData.getItemCount() > 0) {
+                results = new Uri[clipData.getItemCount()];
+                for (int i = 0; i < clipData.getItemCount(); i++) {
+                    results[i] = clipData.getItemAt(i).getUri();
+                }
+            } else if (data.getData() != null) {
+                results = new Uri[] { data.getData() };
+            } else if (dataString != null) {
+                results = new Uri[] { Uri.parse(dataString) };
+            }
+        }
+        filePathCallback.onReceiveValue(results);
+        filePathCallback = null;
     }
 
     private class MainWebViewClient extends WebViewClient {
@@ -141,14 +183,13 @@ public class MainActivity extends Activity {
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             Uri uri = request.getUrl();
             if (isAppHost(uri)) return false;
-            // Anything outside our own site opens in the system browser, never inside the privileged WebView
             openExternally(uri);
             return true;
         }
 
         @Override
         public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
-            handler.cancel(); // never proceed on certificate errors
+            handler.cancel();
         }
 
         @Override
@@ -163,12 +204,29 @@ public class MainActivity extends Activity {
         }
     }
 
+    private class PdfDownloadListener implements DownloadListener {
+        @Override
+        public void onDownloadStart(String url, String userAgent, String contentDisposition, String mimetype, long contentLength) {
+            if (url == null || webView == null) return;
+            if (!isAppHost(Uri.parse(String.valueOf(webView.getUrl())))) return;
+            if (url.startsWith("data:") || url.startsWith("blob:")) {
+                String safeMime = (mimetype != null && !mimetype.isEmpty()) ? mimetype : "application/pdf";
+                String escUrl = url.replace("\\", "\\\\").replace("'", "\\'");
+                String escMime = safeMime.replace("'", "");
+                webView.evaluateJavascript(
+                    "(function(){try{fetch('" + escUrl + "').then(function(r){return r.blob();}).then(function(b){var fr=new FileReader();fr.onloadend=function(){var res=String(fr.result||'');var b64=res.indexOf(',')>=0?res.split(',')[1]:res;if(b64&&window.AndroidFiles){AndroidFiles.saveBase64File(b64,'" + escMime + "','gharemeen_file.pdf');}};fr.readAsDataURL(b);});}catch(e){}})();",
+                    null
+                );
+            }
+        }
+    }
+
     private class PopupWebViewClient extends WebViewClient {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             Uri uri = request.getUrl();
             if (isAuthHost(uri)) return false;
-            return true; // block navigation to any non-auth host inside the popup
+            return true;
         }
 
         @Override
@@ -198,6 +256,45 @@ public class MainActivity extends Activity {
     }
 
     private class MainWebChromeClient extends WebChromeClient {
+        @Override
+        public boolean onShowFileChooser(
+                WebView view,
+                ValueCallback<Uri[]> callback,
+                FileChooserParams fileChooserParams
+        ) {
+            if (!isAppHost(Uri.parse(String.valueOf(view.getUrl())))) {
+                callback.onReceiveValue(null);
+                return false;
+            }
+            if (MainActivity.this.filePathCallback != null) {
+                MainActivity.this.filePathCallback.onReceiveValue(null);
+                MainActivity.this.filePathCallback = null;
+            }
+            MainActivity.this.filePathCallback = callback;
+            try {
+                Intent intent = fileChooserParams != null
+                        ? fileChooserParams.createIntent()
+                        : new Intent(Intent.ACTION_GET_CONTENT);
+                if (intent == null) {
+                    intent = new Intent(Intent.ACTION_GET_CONTENT);
+                }
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("*/*");
+                String[] mimes = new String[] {
+                        "image/*",
+                        "application/pdf",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                };
+                intent.putExtra(Intent.EXTRA_MIME_TYPES, mimes);
+                startActivityForResult(intent, FILE_CHOOSER_REQUEST_CODE);
+            } catch (ActivityNotFoundException e) {
+                MainActivity.this.filePathCallback = null;
+                Toast.makeText(MainActivity.this, "لا يوجد تطبيق لاختيار الملفات", Toast.LENGTH_SHORT).show();
+                return false;
+            }
+            return true;
+        }
+
         @Override
         public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
             dismissPopup();
@@ -230,7 +327,6 @@ public class MainActivity extends Activity {
     private class PrintRunner implements Runnable {
         @Override
         public void run() {
-            // Only honour print requests coming from our own origin
             if (webView == null || !isAppHost(Uri.parse(String.valueOf(webView.getUrl())))) return;
             PrintManager printManager = (PrintManager) getSystemService(Context.PRINT_SERVICE);
             if (printManager == null) return;
@@ -240,6 +336,85 @@ public class MainActivity extends Activity {
                     .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
                     .build();
             printManager.print("منظومة استمارات الغارمين", adapter, attrs);
+        }
+    }
+
+    private class FilesBridge {
+        @JavascriptInterface
+        public void saveBase64File(String base64Data, String mimeType, String fileName) {
+            runOnUiThread(new SaveFileRunner(base64Data, mimeType, fileName));
+        }
+    }
+
+    private class SaveFileRunner implements Runnable {
+        private final String base64Data;
+        private final String mimeType;
+        private final String fileName;
+
+        SaveFileRunner(String base64Data, String mimeType, String fileName) {
+            this.base64Data = base64Data;
+            this.mimeType = mimeType;
+            this.fileName = fileName;
+        }
+
+        @Override
+        public void run() {
+            if (webView == null || !isAppHost(Uri.parse(String.valueOf(webView.getUrl())))) return;
+            if (base64Data == null || base64Data.isEmpty()) return;
+            try {
+                String cleanB64 = base64Data;
+                int commaIdx = cleanB64.indexOf(',');
+                if (commaIdx >= 0) {
+                    cleanB64 = cleanB64.substring(commaIdx + 1);
+                }
+                byte[] bytes = Base64.decode(cleanB64, Base64.DEFAULT);
+                String safeName = (fileName == null || fileName.trim().isEmpty())
+                        ? "gharemeen_bundle.pdf"
+                        : fileName.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
+                if (safeName.length() > 140) safeName = safeName.substring(0, 140);
+                String safeMime = (mimeType == null || mimeType.trim().isEmpty()) ? "application/pdf" : mimeType;
+
+                Uri openUri = null;
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
+                    values.put(MediaStore.Downloads.MIME_TYPE, safeMime);
+                    values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                    openUri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (openUri != null) {
+                        OutputStream os = getContentResolver().openOutputStream(openUri);
+                        if (os != null) {
+                            os.write(bytes);
+                            os.flush();
+                            os.close();
+                        }
+                    }
+                } else {
+                    File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                    if (dir != null) {
+                        if (!dir.exists()) dir.mkdirs();
+                        File outFile = new File(dir, safeName);
+                        FileOutputStream fos = new FileOutputStream(outFile);
+                        fos.write(bytes);
+                        fos.flush();
+                        fos.close();
+                    }
+                }
+
+                Toast.makeText(MainActivity.this, "تم حفظ الملف: " + safeName, Toast.LENGTH_LONG).show();
+                if (openUri != null) {
+                    Intent viewIntent = new Intent(Intent.ACTION_VIEW);
+                    viewIntent.setDataAndType(openUri, safeMime);
+                    viewIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    try {
+                        startActivity(viewIntent);
+                    } catch (ActivityNotFoundException ignored) {
+                        // File saved safely in Downloads even without PDF viewer installed
+                    }
+                }
+            } catch (Exception e) {
+                Toast.makeText(MainActivity.this, "تعذر حفظ الملف على الجهاز", Toast.LENGTH_SHORT).show();
+            }
         }
     }
 
