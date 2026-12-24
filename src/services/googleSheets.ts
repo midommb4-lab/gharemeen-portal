@@ -1,9 +1,11 @@
 import { fetchWorkspaceApi } from './googleAuth';
 
-export const DEFAULT_SPREADSHEET_ID =
-  import.meta.env?.VITE_DEFAULT_SPREADSHEET_ID || '1YLDVUl7Edx9NU1FDR9XdRlMjSHnH3cWofXEsz4Mb3fU';
+export const VOLUNTEER_SPREADSHEET_ID = '1YLDVUl7Edx9NU1FDR9XdRlMjSHnH3cWofXEsz4Mb3fU';
 
-export const DEFAULT_SPREADSHEET_TITLE = 'شيت تفريغ الغارمين';
+export const DEFAULT_SPREADSHEET_ID =
+  import.meta.env?.VITE_DEFAULT_SPREADSHEET_ID || VOLUNTEER_SPREADSHEET_ID;
+
+export const DEFAULT_SPREADSHEET_TITLE = 'شيت تفريغ الغارمين — شيت المتطوعين';
 export const DEFAULT_SHEET_TAB = import.meta.env?.VITE_DEFAULT_SHEET_TAB || 'شيت تفريغ الغارمين';
 
 export function extractSpreadsheetId(input: string): string {

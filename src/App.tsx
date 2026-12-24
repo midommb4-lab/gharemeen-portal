@@ -18,6 +18,7 @@ import {
   FilePlus2,
   FileSpreadsheet,
   FileText,
+  Inbox,
   LogOut,
   PhoneCall,
   Printer,
@@ -50,8 +51,14 @@ import {
   DEFAULT_SPREADSHEET_TITLE,
   getSpreadsheetUrl,
   readSheetDataRows,
+  VOLUNTEER_SPREADSHEET_ID,
 } from './services/googleSheets';
-import { isManagerUser, normalizeEmail } from './services/roles';
+import {
+  ADMIN_RESEARCHER_EMAIL,
+  getUserRoleLabel,
+  isManagerUser,
+  normalizeEmail,
+} from './services/roles';
 import {
   buildSheetRowValues,
   createEmptyDebtorForm,
@@ -71,6 +78,7 @@ import { DischargeSheetView } from './components/DischargeSheetView';
 import { CaseNavigator } from './components/CaseNavigator';
 import { ManagerDashboard } from './components/ManagerDashboard';
 import { ContactStatusPage } from './components/ContactStatusPage';
+import { AssignedCasesPage } from './components/AssignedCasesPage';
 import { GoogleAuthorizeButton } from './components/GoogleAuthorizeButton';
 import { ConfirmModal } from './components/ConfirmModal';
 import { SheetSettingsModal } from './components/SheetSettingsModal';
@@ -80,7 +88,7 @@ import {
   triggerSingleSheetPrint,
 } from './utils/printFit';
 
-type ActiveTab = 'manager' | 'debtor' | 'household' | 'contact' | 'sheet';
+type ActiveTab = 'manager' | 'assigned' | 'debtor' | 'household' | 'contact' | 'sheet';
 
 interface PendingSheetSync {
   caseDocs: CaseDocument[];
@@ -124,6 +132,34 @@ export default function App() {
   // Persisted data from Firestore (live + persistent offline cache)
   const [cases, setCases] = useState<CaseDocument[]>([]);
   const [researchers, setResearchers] = useState<ResearcherProfile[]>([]);
+
+  // Dual Admin + Researcher: midommb4@gmail.com is always available in the researchers list
+  const effectiveResearchers = useMemo<ResearcherProfile[]>(() => {
+    const adminEmail = normalizeEmail(ADMIN_RESEARCHER_EMAIL);
+    const hasAdminEntry = researchers.some((r) => normalizeEmail(r.email) === adminEmail);
+    if (hasAdminEntry) return researchers;
+    return [
+      {
+        id: adminEmail,
+        name:
+          user && isManagerUser(user)
+            ? `${user.displayName || 'المسؤول'} (أدمن + باحث)`
+            : 'أدمن وباحث (midommb4)',
+        email: adminEmail,
+        code: 'ADMIN',
+        active: true,
+        createdAt: '',
+        updatedAt: '',
+      },
+      ...researchers,
+    ];
+  }, [researchers, user]);
+
+  const myAssignedCount = useMemo(() => {
+    const myEm = normalizeEmail(user?.email);
+    if (!myEm) return 0;
+    return cases.filter((c) => normalizeEmail(c.assignedToEmail) === myEm).length;
+  }, [cases, user]);
 
   // Linked online Google Sheet settings (Manager only)
   const [spreadsheetId, setSpreadsheetId] = useState<string>(DEFAULT_SPREADSHEET_ID);
@@ -462,7 +498,7 @@ export default function App() {
     setShowOpenInBrowserLink(false);
     try {
       const { user: signedInUser } = await signInWithGoogleForApp(requestSheetsScope);
-      const roleLabel = isManagerUser(signedInUser) ? 'حساب المديرة' : 'حساب باحث';
+      const roleLabel = getUserRoleLabel(signedInUser);
       setSuccessBanner(`تم تسجيل الدخول بنجاح (${roleLabel}) وتفعيل الحفظ التلقائي كل 10 ثوانٍ.`);
       return signedInUser;
     } catch (err: unknown) {
@@ -486,19 +522,18 @@ export default function App() {
     setDebtorForm(createEmptyDebtorForm());
     setHouseholdForm(createEmptyHouseholdForm());
     setOfficeExtras(createEmptyOfficeExtras());
-    setAssignedToEmail(
-      user && !isManager ? normalizeEmail(user.email) : ''
-    );
-    setAssignedToName(
-      user && !isManager ? (user.displayName || user.email || '') : ''
-    );
+    // Dual Admin+Researcher defaults new self-created cases to themselves as researcher too
+    setAssignedToEmail(user ? normalizeEmail(user.email) : '');
+    setAssignedToName(user ? user.displayName || user.email || '' : '');
     setContactStatus('جديدة');
     setContactedByName('');
     setContactedAt('');
     setContactNotes('');
     setIsDirty(false);
     setLastAutoSaveAt(null);
-    setActiveTab((prev) => (prev === 'sheet' || prev === 'manager' ? 'debtor' : prev));
+    setActiveTab((prev) =>
+      prev === 'sheet' || prev === 'manager' || prev === 'assigned' ? 'debtor' : prev
+    );
     setErrorBanner(null);
   };
 
@@ -523,7 +558,8 @@ export default function App() {
       setEditingCaseId(c.id);
       setIsDirty(false);
       setActiveTab((prev) =>
-        targetTab || (prev === 'sheet' || prev === 'manager' ? 'debtor' : prev)
+        targetTab ||
+        (prev === 'sheet' || prev === 'manager' || prev === 'assigned' ? 'debtor' : prev)
       );
       setErrorBanner(null);
       setSuccessBanner(
@@ -544,7 +580,15 @@ export default function App() {
   };
 
   const requestNavigateToCase = (c: CaseDocument, targetTab?: ActiveTab) => {
-    if (c.id === editingCaseId && activeTab !== 'sheet' && activeTab !== 'manager' && !targetTab) return;
+    if (
+      c.id === editingCaseId &&
+      activeTab !== 'sheet' &&
+      activeTab !== 'manager' &&
+      activeTab !== 'assigned' &&
+      !targetTab
+    ) {
+      return;
+    }
     if (c.id === editingCaseId && targetTab) {
       setActiveTab(targetTab);
       return;
@@ -624,7 +668,7 @@ export default function App() {
           ? activeIsManager
             ? normalizeEmail(assignedToEmail)
             : existing.assignedToEmail
-          : activeIsManager
+          : activeIsManager && assignedToEmail
           ? normalizeEmail(assignedToEmail)
           : normalizeEmail(activeUser.email);
 
@@ -632,7 +676,7 @@ export default function App() {
           ? activeIsManager
             ? assignedToName
             : existing.assignedToName
-          : activeIsManager
+          : activeIsManager && assignedToEmail
           ? assignedToName
           : activeUser.displayName || activeUser.email || '';
 
@@ -710,18 +754,17 @@ export default function App() {
           return savedDoc;
         }
 
-        // Only Manager can push to Master Online Google Sheet!
         if (opts.promptGoogleSheet && activeIsManager) {
           setPendingSync({
             caseDocs: [savedDoc],
-            actionDescription: 'إضافة صف الحالة إلى شيت تفريغ الغارمين (حساب المديرة)',
+            actionDescription: 'إضافة صف الحالة إلى شيت المتطوعين الأونلاين',
           });
-          setSuccessBanner('تم حفظ الاستمارة بنجاح. أكّد الآن ترحيل الصف إلى شيت المديرة الأونلاين.');
+          setSuccessBanner('تم حفظ الاستمارة بنجاح. أكّد الآن ترحيل الصف إلى شيت المتطوعين الأونلاين.');
         } else {
           setSuccessBanner(
             activeIsManager
               ? `تم حفظ حالة "${debtorName}" (#${serialNumber}) بنجاح.`
-              : `تم حفظ حالة "${debtorName}" (#${serialNumber}) بنجاح — وسمّعت تلقائياً في لوحة وشيت المديرة.`
+              : `تم حفظ حالة "${debtorName}" (#${serialNumber}) بنجاح في حسابك ولوحة الإدارة.`
           );
         }
 
@@ -886,6 +929,10 @@ export default function App() {
 
   const handleDeleteResearcher = async (r: ResearcherProfile) => {
     if (!isManager) return;
+    if (normalizeEmail(r.email) === normalizeEmail(ADMIN_RESEARCHER_EMAIL)) {
+      setErrorBanner('لا يمكن حذف الحساب الأساسي (أدمن + باحث).');
+      return;
+    }
     if (!window.confirm(`هل تريد حذف الباحث "${r.name}" من القائمة؟`)) return;
     try {
       await deleteDoc(doc(db, 'researchers', r.id));
@@ -1005,7 +1052,7 @@ export default function App() {
     assignMode: 'round_robin' | string
   ) => {
     const maxSerial = cases.reduce((acc, c) => Math.max(acc, c.serialNumber || 0), 0);
-    const activeRes = researchers.filter((r) => r.active !== false);
+    const activeRes = effectiveResearchers.filter((r) => r.active !== false);
 
     for (let i = 0; i < rows.length; i++) {
       let targetEmail = '';
@@ -1015,7 +1062,7 @@ export default function App() {
         targetEmail = picked.email;
         targetName = picked.name;
       } else if (assignMode && assignMode !== 'round_robin') {
-        const found = researchers.find((r) => r.email === assignMode);
+        const found = effectiveResearchers.find((r) => r.email === assignMode);
         if (found) {
           targetEmail = found.email;
           targetName = found.name;
@@ -1078,13 +1125,17 @@ export default function App() {
   };
 
   const executeConfirmedGoogleSheetSync = async () => {
-    if (!pendingSync || !isManager) return;
+    if (!pendingSync || !auth.currentUser) return;
     if (!navigator.onLine) {
-      setErrorBanner('أنت الآن في وضع أوفلاين. يرجى الاتصال بالإنترنت لترحيل الصفوف إلى شيت المديرة.');
+      setErrorBanner('أنت الآن في وضع أوفلاين. يرجى الاتصال بالإنترنت لترحيل الصفوف إلى شيت المتطوعين.');
       return;
     }
     setSyncingSheet(true);
     setErrorBanner(null);
+
+    const targetSheetId = isManager ? spreadsheetId : VOLUNTEER_SPREADSHEET_ID;
+    const targetSheetTab = isManager ? sheetTabName : DEFAULT_SHEET_TAB;
+    const targetSheetTitle = isManager ? spreadsheetTitle : DEFAULT_SPREADSHEET_TITLE;
 
     try {
       if (!hasValidAccessToken()) {
@@ -1098,9 +1149,9 @@ export default function App() {
 
       const rowsToAppend = pendingSync.caseDocs.map((c) => c.sheetRowValues);
       const { updatedRange } = await appendRowsToGoogleSheet(
-        spreadsheetId,
+        targetSheetId,
         rowsToAppend,
-        sheetTabName
+        targetSheetTab
       );
 
       const syncedAt = new Date().toISOString();
@@ -1109,7 +1160,7 @@ export default function App() {
         try {
           await updateDoc(ref, {
             googleSheetSynced: true,
-            googleSheetId: spreadsheetId,
+            googleSheetId: targetSheetId,
             googleSheetSyncedAt: syncedAt,
             updatedAt: syncedAt,
           });
@@ -1120,14 +1171,14 @@ export default function App() {
 
       setPendingSync(null);
       setSuccessBanner(
-        `تم ترحيل ${rowsToAppend.length} صف بنجاح إلى شيت المديرة الأونلاين (${spreadsheetTitle}) في النطاق ${updatedRange}.`
+        `تم ترحيل ${rowsToAppend.length} صف بنجاح إلى شيت المتطوعين (${targetSheetTitle}) في النطاق ${updatedRange}.`
       );
       setActiveTab('sheet');
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setErrorBanner(
         msg.includes('NEEDS_GOOGLE_SHEETS_AUTH')
-          ? 'يرجى الضغط على «دخول Google» لمنح صلاحية الكتابة في شيت المديرة ثم إعادة المحاولة.'
+          ? 'يرجى الضغط على «دخول Google» لمنح صلاحية الكتابة في شيت المتطوعين ثم إعادة المحاولة.'
           : msg
       );
     } finally {
@@ -1188,7 +1239,7 @@ export default function App() {
         );
       }
     }
-    setSuccessBanner('تم تحديث إعدادات شيت المديرة الأونلاين بنجاح.');
+    setSuccessBanner('تم تحديث إعدادات شيت المتطوعين الأونلاين بنجاح.');
   };
 
   const handlePullRemoteSheet = async () => {
@@ -1205,7 +1256,7 @@ export default function App() {
       }
       const rows = await readSheetDataRows(spreadsheetId, sheetTabName);
       setRemoteRows(rows);
-      setSuccessBanner(`تمت قراءة ${rows.length} صف من شيت المديرة الأونلاين بنجاح.`);
+      setSuccessBanner(`تمت قراءة ${rows.length} صف من شيت المتطوعين الأونلاين بنجاح.`);
     } catch (err) {
       setErrorBanner(
         err instanceof Error ? err.message : 'تعذر قراءة البيانات من الشيت الأونلاين.'
@@ -1261,26 +1312,23 @@ export default function App() {
                       }`}
                     >
                       <ShieldCheck className="h-3 w-3" />
-                      <span>{isManager ? 'المديرة' : 'باحث'}</span>
+                      <span>{getUserRoleLabel(user)}</span>
                     </span>
                   )}
                 </div>
 
-                {isManager ? (
-                  <a
-                    href={getSpreadsheetUrl(spreadsheetId)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:underline"
-                  >
-                    <span>شيت المديرة الأونلاين: {spreadsheetTitle}</span>
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
-                ) : (
-                  <span className="text-[11px] font-semibold text-slate-500">
-                    حفظ تلقائي كل 10 ثوانٍ • حالاتك معزولة وتسمّع لدى المديرة تلقائياً
+                <a
+                  href={getSpreadsheetUrl(isManager ? spreadsheetId : VOLUNTEER_SPREADSHEET_ID)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:underline"
+                >
+                  <span>
+                    شيت المتطوعين الأونلاين:{' '}
+                    {isManager ? spreadsheetTitle : DEFAULT_SPREADSHEET_TITLE}
                   </span>
-                )}
+                  <ExternalLink className="h-3 w-3" />
+                </a>
               </div>
             </div>
 
@@ -1299,6 +1347,18 @@ export default function App() {
                   <span>لوحة المديرة</span>
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => setActiveTab('assigned')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition ${
+                  activeTab === 'assigned'
+                    ? 'bg-indigo-700 text-white shadow-xs'
+                    : 'text-slate-700 hover:bg-white'
+                }`}
+              >
+                <Inbox className="h-3.5 w-3.5" />
+                <span>حالات من المديرة ({myAssignedCount})</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setActiveTab('debtor')}
@@ -1346,7 +1406,7 @@ export default function App() {
               >
                 <FileSpreadsheet className="h-3.5 w-3.5" />
                 <span>
-                  {isManager ? `شيت المديرة (${cases.length})` : `حالاتي (${cases.length})`}
+                  {isManager ? `شيت المتطوعين (${cases.length})` : `شيتي (${cases.length})`}
                 </span>
               </button>
             </nav>
@@ -1378,7 +1438,7 @@ export default function App() {
                 type="button"
                 onClick={() => setSettingsOpen(true)}
                 className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-700 hover:bg-slate-50"
-                title="إعدادات شيت المديرة الأونلاين"
+                title="إعدادات شيت المتطوعين الأونلاين"
               >
                 <Settings className="h-4 w-4" />
               </button>
@@ -1397,7 +1457,7 @@ export default function App() {
                   : !isOnline
                   ? 'حفظ أوفلاين'
                   : isManager
-                  ? 'حفظ وترحيل للشيت'
+                  ? 'حفظ وترحيل للمتطوعين'
                   : 'حفظ الحالة'}
               </span>
             </button>
@@ -1442,24 +1502,24 @@ export default function App() {
           </div>
         )}
 
-        {/* Pending Unsynced Cases Banner (Manager Only) */}
+        {/* Pending Unsynced Cases Banner */}
         {isManager && isOnline && unsyncedCases.length > 0 && activeTab !== 'sheet' && (
           <div className="no-print mx-auto max-w-[1160px] flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2 text-xs text-blue-950">
             <span className="font-bold">
-              توجد {unsyncedCases.length} حالة محدثة من الباحثين بانتظار الترحيل إلى شيت المديرة في Google Sheets.
+              توجد {unsyncedCases.length} حالة جديدة أو محدثة بانتظار الترحيل إلى شيت المتطوعين الأونلاين.
             </span>
             <button
               type="button"
               onClick={() =>
                 setPendingSync({
                   caseDocs: unsyncedCases,
-                  actionDescription: 'ترحيل جميع الحالات الجديدة والمحدثة إلى شيت المديرة',
+                  actionDescription: 'ترحيل جميع الحالات الجديدة والمحدثة إلى شيت المتطوعين',
                 })
               }
               className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-blue-800"
             >
               <UploadCloud className="h-3.5 w-3.5" />
-              <span>ترحيل الكل لشيت المديرة ({unsyncedCases.length})</span>
+              <span>ترحيل الكل لشيت المتطوعين ({unsyncedCases.length})</span>
             </button>
           </div>
         )}
@@ -1493,14 +1553,14 @@ export default function App() {
               <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
               <span>{successBanner}</span>
             </div>
-            {isManager && isOnline && (
+            {isOnline && (
               <a
-                href={getSpreadsheetUrl(spreadsheetId)}
+                href={getSpreadsheetUrl(isManager ? spreadsheetId : VOLUNTEER_SPREADSHEET_ID)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 rounded-md bg-emerald-700 px-3 py-1 text-xs font-bold text-white hover:bg-emerald-800"
               >
-                <span>فتح شيت المديرة</span>
+                <span>فتح شيت المتطوعين</span>
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>
             )}
@@ -1598,7 +1658,7 @@ export default function App() {
         {activeTab === 'manager' && isManager && (
           <ManagerDashboard
             cases={cases}
-            researchers={researchers}
+            researchers={effectiveResearchers}
             onAddResearcher={handleAddResearcher}
             onDeleteResearcher={handleDeleteResearcher}
             onCreateAssignedCase={handleCreateAssignedCase}
@@ -1608,18 +1668,31 @@ export default function App() {
             onRequestSyncCase={(c) =>
               setPendingSync({
                 caseDocs: [c],
-                actionDescription: 'ترحيل صف الحالة إلى شيت المديرة في Google Sheets',
+                actionDescription: 'ترحيل صف الحالة إلى شيت المتطوعين في Google Sheets',
               })
             }
             onRequestSyncAllUnsynced={() => {
               if (unsyncedCases.length > 0) {
                 setPendingSync({
                   caseDocs: unsyncedCases,
-                  actionDescription: 'ترحيل جميع الحالات غير المرحّلة إلى شيت المديرة',
+                  actionDescription: 'ترحيل جميع الحالات غير المرحّلة إلى شيت المتطوعين',
                 });
               }
             }}
             onOpenMasterSheet={() => setActiveTab('sheet')}
+          />
+        )}
+
+        {activeTab === 'assigned' && (
+          <AssignedCasesPage
+            cases={cases}
+            activeCaseId={editingCaseId}
+            currentUserEmail={user?.email || ''}
+            isManager={isManager}
+            isSignedIn={Boolean(user)}
+            onOpenCaseForm={(c) => requestNavigateToCase(c, 'debtor')}
+            onOpenCaseContact={(c) => requestNavigateToCase(c, 'contact')}
+            onOpenManagerDashboard={isManager ? () => setActiveTab('manager') : undefined}
           />
         )}
 
@@ -1650,7 +1723,7 @@ export default function App() {
             contactedAt={contactedAt}
             contactNotes={contactNotes}
             assignedToEmail={assignedToEmail}
-            researchers={researchers}
+            researchers={effectiveResearchers}
             isManager={isManager}
             saving={saving}
             onChangeContactStatus={handleChangeContactStatus}
@@ -1676,8 +1749,8 @@ export default function App() {
             cases={cases}
             activeCaseId={editingCaseId}
             isManager={isManager}
-            spreadsheetId={spreadsheetId}
-            spreadsheetTitle={spreadsheetTitle}
+            spreadsheetId={isManager ? spreadsheetId : VOLUNTEER_SPREADSHEET_ID}
+            spreadsheetTitle={isManager ? spreadsheetTitle : DEFAULT_SPREADSHEET_TITLE}
             remoteRows={remoteRows}
             loadingRemote={loadingRemote}
             onSelectCase={requestNavigateToCase}
@@ -1685,14 +1758,14 @@ export default function App() {
             onRequestSyncSingle={(c) =>
               setPendingSync({
                 caseDocs: [c],
-                actionDescription: 'ترحيل صف الحالة المحددة إلى شيت المديرة',
+                actionDescription: 'ترحيل صف الحالة المحددة إلى شيت المتطوعين',
               })
             }
             onRequestSyncAllUnsynced={() => {
               if (unsyncedCases.length > 0) {
                 setPendingSync({
                   caseDocs: unsyncedCases,
-                  actionDescription: 'ترحيل جميع الحالات غير المرحّلة إلى شيت المديرة',
+                  actionDescription: 'ترحيل جميع الحالات غير المرحّلة إلى شيت المتطوعين',
                 });
               }
             }}
@@ -1753,8 +1826,8 @@ export default function App() {
                     : !isOnline
                     ? 'حفظ الحالة أوفلاين'
                     : isManager
-                    ? 'حفظ وترحيل لشيت المديرة'
-                    : 'حفظ وإرسال لشيت المديرة'}
+                    ? 'حفظ وترحيل لشيت المتطوعين'
+                    : 'حفظ الحالة'}
                 </span>
               </button>
             </div>
@@ -1811,33 +1884,33 @@ export default function App() {
         </div>
       )}
 
-      {/* Confirmation Modal required before writing to Google Sheets (Manager only) */}
-      {isManager && (
-        <ConfirmModal
-          open={Boolean(pendingSync)}
-          title="تأكيد الترحيل إلى شيت المديرة الأونلاين"
-          actionDescription={pendingSync?.actionDescription || ''}
-          targetName={`${spreadsheetTitle} (${sheetTabName})`}
-          itemCountLabel={`${pendingSync?.caseDocs.length || 0} صف (26 عمود من A إلى Z)`}
-          previewItems={
-            pendingSync?.caseDocs.length === 1
-              ? [
-                  { label: 'اسم الغارم', value: pendingSync.caseDocs[0].sheetRowValues[2] },
-                  { label: 'الرقم القومي', value: pendingSync.caseDocs[0].sheetRowValues[3] },
-                  { label: 'الباحث', value: pendingSync.caseDocs[0].assignedToName || '—' },
-                  { label: 'موقف التواصل', value: pendingSync.caseDocs[0].contactStatus || 'جديدة' },
-                  { label: 'موقف الاستحقاق', value: pendingSync.caseDocs[0].sheetRowValues[22] },
-                  { label: 'إجمالي الدخل', value: pendingSync.caseDocs[0].sheetRowValues[20] },
-                ]
-              : []
-          }
-          busy={syncingSheet}
-          onConfirm={executeConfirmedGoogleSheetSync}
-          onCancel={() => setPendingSync(null)}
-        />
-      )}
+      {/* Confirmation Modal required before writing to Google Sheets */}
+      <ConfirmModal
+        open={Boolean(pendingSync)}
+        title="تأكيد الترحيل إلى شيت المتطوعين الأونلاين"
+        actionDescription={pendingSync?.actionDescription || ''}
+        targetName={`${isManager ? spreadsheetTitle : DEFAULT_SPREADSHEET_TITLE} (${
+          isManager ? sheetTabName : DEFAULT_SHEET_TAB
+        })`}
+        itemCountLabel={`${pendingSync?.caseDocs.length || 0} صف (26 عمود من A إلى Z)`}
+        previewItems={
+          pendingSync?.caseDocs.length === 1
+            ? [
+                { label: 'اسم الغارم', value: pendingSync.caseDocs[0].sheetRowValues[2] },
+                { label: 'الرقم القومي', value: pendingSync.caseDocs[0].sheetRowValues[3] },
+                { label: 'الباحث', value: pendingSync.caseDocs[0].assignedToName || '—' },
+                { label: 'موقف التواصل', value: pendingSync.caseDocs[0].contactStatus || 'جديدة' },
+                { label: 'موقف الاستحقاق', value: pendingSync.caseDocs[0].sheetRowValues[22] },
+                { label: 'إجمالي الدخل', value: pendingSync.caseDocs[0].sheetRowValues[20] },
+              ]
+            : []
+        }
+        busy={syncingSheet}
+        onConfirm={executeConfirmedGoogleSheetSync}
+        onCancel={() => setPendingSync(null)}
+      />
 
-      {/* Online Sheet Settings Modal (Manager only) */}
+      {/* Online Sheet Settings Modal (Admin only) */}
       {isManager && (
         <SheetSettingsModal
           open={settingsOpen}

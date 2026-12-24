@@ -239,10 +239,10 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-extrabold text-slate-900">
-              لوحة إدارة الحالات وتوزيع الباحثين (حساب المديرة)
+              لوحة الإدارة وتوزيع الباحثين (أدمن + باحث)
             </h2>
             <p className="text-xs text-slate-600 mt-0.5">
-              إضافة وتوزيع الحالات على الباحثين مع متابعة لحظية لمواقف التواصل، وكل تحديث يسمّع مباشرة في شيت المديرة فقط.
+              إضافة وتوزيع الحالات على الباحثين (بما فيهم حسابك كأدمن وباحث). الشيت المربوط حالياً هو <strong>شيت المتطوعين</strong>، وسيتم ربط <strong>شيت المديرة الخاص</strong> فور إرسال رابطه لاحقاً.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -253,7 +253,7 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
                 className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-emerald-800 shadow-xs"
               >
                 <FileSpreadsheet className="h-4 w-4" />
-                <span>ترحيل الجديد لشيت المديرة ({stats.unsynced})</span>
+                <span>ترحيل الجديد لشيت المتطوعين ({stats.unsynced})</span>
               </button>
             )}
             <button
@@ -262,7 +262,7 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-800 hover:bg-slate-100"
             >
               <FileSpreadsheet className="h-4 w-4 text-emerald-700" />
-              <span>فتح شيت المديرة المركزي</span>
+              <span>فتح شيت المتطوعين</span>
             </button>
           </div>
         </div>
@@ -369,14 +369,20 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
                       <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-700">
                         {count} حالة
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteResearcher(r)}
-                        className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                        title="حذف الباحث"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      {r.email.toLowerCase() === 'midommb4@gmail.com' ? (
+                        <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-extrabold text-blue-900">
+                          أدمن + باحث
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteResearcher(r)}
+                          className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          title="حذف الباحث"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -592,7 +598,7 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
                 <th className="p-2.5">الباحث المسند إليه</th>
                 <th className="p-2.5">موقف التواصل والبحث</th>
                 <th className="p-2.5 text-center">الاستحقاق</th>
-                <th className="p-2.5 text-center">شيت المديرة</th>
+                <th className="p-2.5 text-center">شيت المتطوعين</th>
                 <th className="p-2.5 text-center">فتح</th>
               </tr>
             </thead>

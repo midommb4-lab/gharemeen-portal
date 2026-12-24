@@ -42,7 +42,7 @@ rules_version = '2';
 // - `cases/{caseId}`:
 //   - get, list: Manager (`isAdmin()`) OR owner of an UNASSIGNED case (`ownerId == uid && assignedToEmail == ''`) OR assigned researcher (`email_verified == true && assignedToEmail == token.email.lower()`)
 //   - create: Manager (any assignment) OR active researcher registered by the Manager in `/researchers/{lowercase email}` (`ownerId == uid`, `googleSheetSynced == false`, `googleSheetId == ''`, `googleSheetSyncedAt == ''`, and `assignedToEmail` empty or own verified email)
-//   - update: Manager (any fields except immutable `ownerId`, `createdAt`) OR owner/assigned researcher (immutable `ownerId`, `createdAt`, `serialNumber`, `assignedToEmail`, `assignedToName`, `googleSheetId`, `googleSheetSyncedAt`, and `googleSheetSynced == false`)
+//   - update: Manager (any fields except immutable `ownerId`, `createdAt`) OR active owner/assigned researcher (immutable `ownerId`, `createdAt`, `serialNumber`, `assignedToEmail`, `assignedToName`, and either `googleSheetSynced == false` with immutable sheet audit fields OR `googleSheetSynced == true` locked to the Volunteers Sheet ID)
 //   - delete: Manager (`isAdmin()`) only
 // - `researchers/{researcherId}`:
 //   - get, list, create, update, delete: Manager (`isAdmin()`) only; document id must equal the lowercase email
@@ -248,11 +248,19 @@ service cloud.firestore {
             && areImmutableFieldsUnchanged([
               'serialNumber',
               'assignedToEmail',
-              'assignedToName',
-              'googleSheetId',
-              'googleSheetSyncedAt'
+              'assignedToName'
             ])
-            && request.resource.data.googleSheetSynced == false
+            && (
+              (
+                request.resource.data.googleSheetSynced == false
+                && areImmutableFieldsUnchanged(['googleSheetId', 'googleSheetSyncedAt'])
+              )
+              || (
+                request.resource.data.googleSheetSynced == true
+                && request.resource.data.googleSheetId == '1YLDVUl7Edx9NU1FDR9XdRlMjSHnH3cWofXEsz4Mb3fU'
+                && request.resource.data.googleSheetSyncedAt.size() > 0
+              )
+            )
           )
         );
 

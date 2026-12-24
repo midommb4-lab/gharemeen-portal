@@ -69,7 +69,7 @@ export const SheetSettingsModal: React.FC<SheetSettingsModalProps> = ({
           <div className="flex items-center gap-2">
             <Link2 className="h-5 w-5 text-emerald-700" />
             <h2 id="sheet-settings-title" className="text-base font-bold text-slate-900">
-              إعدادات الشيت الأونلاين (Google Sheets)
+              إعدادات شيت المتطوعين الأونلاين (Google Sheets)
             </h2>
           </div>
           <button
@@ -82,9 +82,13 @@ export const SheetSettingsModal: React.FC<SheetSettingsModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 px-5 py-4 text-sm">
+          <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950 font-semibold leading-relaxed">
+            الشيت المربوط حالياً هو <strong>شيت المتطوعين</strong>. سيتم ربط <strong>شيت المديرة الخاص</strong> بشكل منفصل فور إرسال رابطه لاحقاً.
+          </div>
+
           <div>
             <label className="block font-bold text-slate-700 mb-1">
-              رابط أو معرف شيت Google Sheets
+              رابط أو معرف شيت المتطوعين (Google Sheets)
             </label>
             <input
               type="text"
@@ -96,7 +100,7 @@ export const SheetSettingsModal: React.FC<SheetSettingsModalProps> = ({
               required
             />
             <p className="mt-1 text-xs text-slate-500">
-              الشيت الافتراضي مجهز مسبقاً بنفس الأعمدة الـ 26 والترويسات المدمجة. يمكنك استبداله برابط أي شيت آخر في أي وقت.
+              الشيت الافتراضي للمتطوعين مجهز مسبقاً بنفس الأعمدة الـ 26 والترويسات المدمجة.
             </p>
           </div>
 
@@ -122,7 +126,7 @@ export const SheetSettingsModal: React.FC<SheetSettingsModalProps> = ({
           </div>
 
           <div className="flex items-center justify-between rounded-lg bg-emerald-50 border border-emerald-200 px-3.5 py-2.5">
-            <span className="text-xs font-semibold text-emerald-900">فتح الشيت الأونلاين الحالي</span>
+            <span className="text-xs font-semibold text-emerald-900">فتح شيت المتطوعين الأونلاين</span>
             <a
               href={getSpreadsheetUrl(resolvedId)}
               target="_blank"
