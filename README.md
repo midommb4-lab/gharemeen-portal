@@ -18,5 +18,5 @@
 - Build Command: `npm run build`
 - Output Directory: `dist`
 
-## تطبيق الأندرويد (APK)
-يمكنك تحميل ملف التطبيق المثبّت مباشرة (`gharemeen-portal.apk`) من صفحة **Releases** في هذا المستودع.
+## تطبيق الأندرويد (APK - v1.2.0 المؤمّن)
+يمكنك تحميل ملف التطبيق الموقّع والمحدّث مباشرة من [`android-apk/gharemeen-portal.apk`](./android-apk/gharemeen-portal.apk).

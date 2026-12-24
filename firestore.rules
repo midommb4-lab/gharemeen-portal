@@ -40,14 +40,14 @@ rules_version = '2';
 //
 // Access Matrix:
 // - `cases/{caseId}`:
-//   - get, list: Manager (`isAdmin()`) OR owner (`ownerId == uid`) OR assigned researcher (`email_verified == true && assignedToEmail == token.email.lower()`)
-//   - create: Manager (any assignment) OR authenticated researcher (`ownerId == uid`, `googleSheetSynced == false`, `googleSheetId == ''`, `googleSheetSyncedAt == ''`, and `assignedToEmail` empty or own verified email)
-//   - update: Manager (any fields except immutable `ownerId`, `createdAt`) OR owner/assigned researcher (immutable `ownerId`, `createdAt`, `assignedToEmail`, `assignedToName`, `googleSheetId`, `googleSheetSyncedAt`, and `googleSheetSynced == false`)
+//   - get, list: Manager (`isAdmin()`) OR owner of an UNASSIGNED case (`ownerId == uid && assignedToEmail == ''`) OR assigned researcher (`email_verified == true && assignedToEmail == token.email.lower()`)
+//   - create: Manager (any assignment) OR active researcher registered by the Manager in `/researchers/{lowercase email}` (`ownerId == uid`, `googleSheetSynced == false`, `googleSheetId == ''`, `googleSheetSyncedAt == ''`, and `assignedToEmail` empty or own verified email)
+//   - update: Manager (any fields except immutable `ownerId`, `createdAt`) OR owner/assigned researcher (immutable `ownerId`, `createdAt`, `serialNumber`, `assignedToEmail`, `assignedToName`, `googleSheetId`, `googleSheetSyncedAt`, and `googleSheetSynced == false`)
 //   - delete: Manager (`isAdmin()`) only
 // - `researchers/{researcherId}`:
-//   - get, list, create, update, delete: Manager (`isAdmin()`) only
+//   - get, list, create, update, delete: Manager (`isAdmin()`) only; document id must equal the lowercase email
 // - `userSettings/{userId}`:
-//   - get, create, update, delete: owner (`isOwner(userId)`) only; list denied
+//   - get, create, update, delete: Manager only AND owner (`isAdmin() && isOwner(userId)`); list denied
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -66,11 +66,17 @@ service cloud.firestore {
     }
 
     function isAssignedResearcher(data) {
-      return isAuthenticated()
-        && request.auth.token.email_verified == true
+      return isActiveResearcher()
         && data.assignedToEmail is string
         && data.assignedToEmail.size() > 0
         && data.assignedToEmail == request.auth.token.email.lower();
+    }
+
+    function isActiveResearcher() {
+      return isAuthenticated()
+        && request.auth.token.email_verified == true
+        && exists(/databases/$(database)/documents/researchers/$(request.auth.token.email.lower()))
+        && get(/databases/$(database)/documents/researchers/$(request.auth.token.email.lower())).data.active == true;
     }
 
     function areImmutableFieldsUnchanged(fields) {
@@ -152,6 +158,7 @@ service cloud.firestore {
         && data.eligibility is string && data.eligibility in ['', 'يستحق', 'لا يستحق']
         && data.assignedToEmail is string && data.assignedToEmail.size() <= 160
         && (data.assignedToEmail == '' || isValidEmail(data.assignedToEmail))
+        && data.assignedToEmail == data.assignedToEmail.lower()
         && data.assignedToName is string && data.assignedToName.size() <= 120
         && data.contactStatus is string
         && data.contactStatus in [
@@ -179,6 +186,7 @@ service cloud.firestore {
         && data.keys().hasOnly(['name', 'email', 'code', 'active', 'createdAt', 'updatedAt'])
         && data.name is string && data.name.size() > 0 && data.name.size() <= 120
         && isValidEmail(data.email)
+        && data.email == data.email.lower()
         && data.code is string && data.code.size() <= 32
         && data.active is bool
         && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 40
@@ -209,24 +217,21 @@ service cloud.firestore {
 
     match /cases/{caseId} {
       allow get, list: if isAdmin()
-        || (isAuthenticated() && resource.data.ownerId == request.auth.uid)
+        || (isActiveResearcher() && resource.data.ownerId == request.auth.uid && resource.data.assignedToEmail == '')
         || isAssignedResearcher(resource.data);
 
       allow create: if isValidCaseRecord(request.resource.data)
         && (
           (isAdmin() && request.resource.data.ownerId == request.auth.uid)
           || (
-            isAuthenticated()
+            isActiveResearcher()
             && request.resource.data.ownerId == request.auth.uid
             && request.resource.data.googleSheetSynced == false
             && request.resource.data.googleSheetId == ''
             && request.resource.data.googleSheetSyncedAt == ''
             && (
               request.resource.data.assignedToEmail == ''
-              || (
-                request.auth.token.email_verified == true
-                && request.resource.data.assignedToEmail == request.auth.token.email.lower()
-              )
+              || request.resource.data.assignedToEmail == request.auth.token.email.lower()
             )
           )
         );
@@ -237,10 +242,11 @@ service cloud.firestore {
           isAdmin()
           || (
             (
-              (isAuthenticated() && resource.data.ownerId == request.auth.uid)
+              (isActiveResearcher() && resource.data.ownerId == request.auth.uid && resource.data.assignedToEmail == '')
               || isAssignedResearcher(resource.data)
             )
             && areImmutableFieldsUnchanged([
+              'serialNumber',
               'assignedToEmail',
               'assignedToName',
               'googleSheetId',
@@ -255,19 +261,21 @@ service cloud.firestore {
 
     match /researchers/{researcherId} {
       allow get, list, delete: if isAdmin();
-      allow create: if isAdmin() && isValidResearcher(request.resource.data);
+      allow create: if isAdmin()
+        && isValidResearcher(request.resource.data)
+        && researcherId == request.resource.data.email;
       allow update: if isAdmin()
         && isValidResearcher(request.resource.data)
-        && areImmutableFieldsUnchanged(['createdAt']);
+        && areImmutableFieldsUnchanged(['createdAt', 'email']);
     }
 
     match /userSettings/{userId} {
-      allow get, delete: if isOwner(userId);
+      allow get, delete: if isAdmin() && isOwner(userId);
       allow list: if false;
-      allow create: if isOwner(userId)
+      allow create: if isAdmin() && isOwner(userId)
         && request.resource.data.ownerId == userId
         && isValidUserSheetSettings(request.resource.data);
-      allow update: if isOwner(userId)
+      allow update: if isAdmin() && isOwner(userId)
         && isValidUserSheetSettings(request.resource.data)
         && areImmutableFieldsUnchanged(['ownerId']);
     }

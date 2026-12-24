@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gharemeen-offline-v1';
+const CACHE_NAME = 'gharemeen-offline-v3';
 const APP_SHELL = ['/', '/index.html', '/manifest.json'];
 
 self.addEventListener('install', (event) => {
@@ -23,14 +23,15 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Never intercept Google APIs, Firestore, Firebase Auth, or GSI OAuth traffic
+  // Never intercept Google APIs, Firestore, Firebase Auth, /__/ auth handlers, or /api/ traffic
   if (
     url.hostname.includes('googleapis.com') ||
     url.hostname.includes('firebaseio.com') ||
     url.hostname.includes('firebaseapp.com') ||
-    url.hostname.includes('gstatic.com') && url.pathname.includes('firebase') ||
+    (url.hostname.includes('gstatic.com') && url.pathname.includes('firebase')) ||
     url.hostname.includes('accounts.google.com') ||
-    url.pathname.startsWith('/api/')
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/__/')
   ) {
     return;
   }
@@ -40,7 +41,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((res) => {
-          if (res && res.ok) {
+          if (res && res.ok && res.type === 'basic' && !res.redirected) {
             const copy = res.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy)).catch(() => {});
           }
@@ -61,7 +62,12 @@ self.addEventListener('fetch', (event) => {
       caches.match(request).then((cached) => {
         const networkFetch = fetch(request)
           .then((res) => {
-            if (res && (res.ok || res.type === 'opaque')) {
+            // Only cache verified same-origin responses (and font files); never opaque/redirected/error responses
+            const cacheable =
+              res &&
+              ((res.ok && res.type === 'basic' && !res.redirected) ||
+                (isGoogleFont && (res.ok || res.type === 'opaque')));
+            if (cacheable) {
               const copy = res.clone();
               caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
             }

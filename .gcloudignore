@@ -10,3 +10,16 @@ coverage/
 *.tsbuildinfo
 upload/
 .gemini/
+.secrets/
+android-apk/
+*.apk
+*.jks
+*.idsig
+midommb4-lab/
+.config/
+.gradle/
+.local/
+.bashrc
+.bash_logout
+.profile
+.gitconfig

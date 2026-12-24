@@ -11,6 +11,6 @@ export function normalizeEmail(email?: string | null): string {
 }
 
 export function isManagerUser(user: User | null): boolean {
-  if (!user) return false;
+  if (!user || !user.emailVerified) return false;
   return normalizeEmail(user.email) === normalizeEmail(MANAGER_EMAIL);
 }

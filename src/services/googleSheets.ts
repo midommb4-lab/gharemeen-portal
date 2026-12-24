@@ -17,6 +17,19 @@ export function getSpreadsheetUrl(spreadsheetId: string): string {
   return `https://docs.google.com/spreadsheets/d/${encodeURIComponent(spreadsheetId)}/edit`;
 }
 
+/**
+ * Spreadsheet formula-injection guard (CSV/Excel injection).
+ * Any text starting with = + - @ (or tab/CR) that is not a plain number is prefixed
+ * with an apostrophe so Sheets/Excel treat it as literal text, never as a formula.
+ */
+export function neutralizeFormula(cell: unknown): string {
+  const str = String(cell ?? '');
+  if (/^[=+\-@\t\r]/.test(str) && !/^[+-]?\d+([.,]\d+)?$/.test(str.trim())) {
+    return `'${str}`;
+  }
+  return str;
+}
+
 export async function getSpreadsheetMeta(
   spreadsheetId: string,
   interactive = true
@@ -57,7 +70,7 @@ export async function appendRowsToGoogleSheet(
       method: 'POST',
       body: JSON.stringify({
         majorDimension: 'ROWS',
-        values: rows,
+        values: rows.map((r) => r.map(neutralizeFormula)),
       }),
     },
     { interactive: true }
@@ -121,7 +134,7 @@ export function exportRowsToCsvDownload(rows: string[][], filename = 'شيت_ت�
   ];
 
   const escapeCsv = (cell: string) => {
-    const str = String(cell ?? '');
+    const str = neutralizeFormula(cell);
     if (/[",\r\n]/.test(str)) {
       return `"${str.replace(/"/g, '""')}"`;
     }

@@ -281,7 +281,8 @@ export default function App() {
 
         const ownedQ = query(
           collection(db, 'cases'),
-          where('ownerId', '==', currentUser.uid)
+          where('ownerId', '==', currentUser.uid),
+          where('assignedToEmail', '==', '')
         );
         unsubCasesA = onSnapshot(
           ownedQ,
@@ -294,11 +295,15 @@ export default function App() {
             emitMerged();
           },
           (err) => {
+            const code = (err as { code?: string })?.code || '';
             try {
               handleFirestoreError(err, OperationType.LIST, 'cases (owned)');
-            } catch (e) {
+            } catch {
               setErrorBanner(
-                e instanceof Error ? e.message : 'تعذر قراءة الحالات المسندة إليك.'
+                code === 'permission-denied' ||
+                  (err instanceof Error && err.message.toLowerCase().includes('permission'))
+                  ? 'هذا الحساب غير مفعّل أو غير مسجل في قائمة الباحثين. يرجى من المديرة إضافة البريد في لوحة المديرة.'
+                  : 'تعذر قراءة الحالات المسندة إليك.'
               );
             }
           }
@@ -321,10 +326,15 @@ export default function App() {
               emitMerged();
             },
             (err) => {
+              const code = (err as { code?: string })?.code || '';
               try {
                 handleFirestoreError(err, OperationType.LIST, 'cases (assigned)');
-              } catch (e) {
-                console.error(e);
+              } catch {
+                if (code === 'permission-denied') {
+                  setErrorBanner(
+                    'هذا الحساب غير مفعّل أو غير مسجل في قائمة الباحثين. يرجى من المديرة إضافة البريد في لوحة المديرة.'
+                  );
+                }
               }
             }
           );
@@ -712,7 +722,15 @@ export default function App() {
         return savedDoc;
       } catch (err) {
         if (!opts.silentAutoSave) {
-          setErrorBanner(err instanceof Error ? err.message : 'حدث خطأ أثناء الحفظ.');
+          const rawMsg = err instanceof Error ? err.message : String(err);
+          const isPermDenied = rawMsg.toLowerCase().includes('permission');
+          setErrorBanner(
+            isPermDenied
+              ? 'تعذر الحفظ: هذا الحساب غير مفعّل ضمن الباحثين المصرح لهم أو لا يملك صلاحية تعديل هذه الحالة.'
+              : rawMsg.startsWith('{')
+              ? 'تعذر حفظ الحالة على السحابة. يرجى التحقق من الاتصال والصلاحيات.'
+              : rawMsg || 'حدث خطأ أثناء الحفظ.'
+          );
         }
         return null;
       } finally {
@@ -783,10 +801,20 @@ export default function App() {
   const handleAddResearcher = async (r: { name: string; email: string; code: string }) => {
     if (!isManager) return;
     const now = new Date().toISOString();
-    const id = `res_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const emailKey = normalizeEmail(r.email).slice(0, 160);
+    if (!emailKey || emailKey.includes('/')) {
+      setErrorBanner('البريد الإلكتروني للباحث غير صالح.');
+      return;
+    }
+    if (researchers.some((x) => normalizeEmail(x.email) === emailKey)) {
+      setErrorBanner('هذا الباحث مضاف بالفعل في الفريق.');
+      return;
+    }
+    // Researcher docs are keyed by lowercase email so Firestore rules can allowlist them
+    const id = emailKey;
     const payload = {
       name: r.name.slice(0, 120),
-      email: normalizeEmail(r.email).slice(0, 160),
+      email: emailKey,
       code: r.code.slice(0, 32),
       active: true,
       createdAt: now,
